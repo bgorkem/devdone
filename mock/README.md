@@ -11,4 +11,7 @@ npm run build
 node dist/cli.js parse --file mock/criteria.md
 node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
 node dist/cli.js verify --file mock/criteria-failing.md --url mock/index.html --out .devdone/mock-failing --video
+
+# Demo run you can watch: show the browser and pause 1 second between steps.
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --headed --delay 1000 --video
 ```

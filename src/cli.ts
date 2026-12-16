@@ -7,6 +7,7 @@ import { parseCriteria } from "./parse-criteria.js";
 import { readIssueBody, linkedIssueForPr } from "./github.js";
 import { ruleMapper } from "./mapper.js";
 import { startProofSession } from "./capture.js";
+import { hideOverlay } from "./overlay.js";
 import { formatComment } from "./report.js";
 import { commentOnPr } from "./comment.js";
 import type { CriterionResult, RunResult } from "./types.js";
@@ -19,7 +20,7 @@ const HELP = `devdone ${VERSION} — prove a PR meets its acceptance criteria
 Usage:
   devdone parse  --file <criteria.md> | --issue <n> [--repo <owner/name>]
   devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app>
-                 [--out <dir>] [--video] [--headed] [--repo <owner/name>]
+                 [--out <dir>] [--video] [--headed] [--delay <ms>] [--repo <owner/name>]
                  [--pr <n>] [--post]
   devdone --help | --version
 
@@ -43,6 +44,8 @@ Output:
   -o, --out <dir>      Where proof is saved. Default: .devdone/proof
       --video          Also record a video of the run (run.webm).
       --headed         Show the browser window (default: headless).
+      --delay <ms>     Pause this many milliseconds between steps and criteria,
+                       so a headed or recorded run is easy to follow. Default: 0.
 
 GitHub:
       --repo <owner/name>  Repository for --issue/--pr. Default: current repo.
@@ -73,6 +76,7 @@ async function main(argv: string[]): Promise<number> {
         out: { type: "string", short: "o", default: ".devdone/proof" },
         video: { type: "boolean", default: false },
         headed: { type: "boolean", default: false },
+        delay: { type: "string", default: "0" },
         post: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
         version: { type: "boolean", short: "v", default: false },
@@ -127,6 +131,7 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
 
+  const delayMs = delayOpt(values.delay);
   const outDir = path.resolve(values.out!);
   const startedAt = new Date().toISOString();
   const session = await startProofSession({ outDir, video: values.video!, headed: values.headed! });
@@ -136,16 +141,20 @@ async function main(argv: string[]): Promise<number> {
     for (const c of criteria) {
       let result: CriterionResult;
       try {
-        result = await ruleMapper.run(session.page, { url }, c);
+        result = await ruleMapper.run(session.page, { url, delayMs }, c);
       } catch (err) {
         result = { criterion: c, verdict: "error", detail: (err as Error).message.split("\n")[0] };
       }
       result.screenshot = path.relative(process.cwd(), await session.screenshot(`criterion-${c.index}-${result.verdict}`));
       results.push(result);
-      const mark = { pass: "PASS", fail: "FAIL", unmapped: "UNMAPPED", error: "ERROR" }[result.verdict];
+      // Hold the final state of each criterion so it is watchable (and visible in the video).
+      if (delayMs > 0) await session.page.waitForTimeout(delayMs);
+      // Symbol plus the lowercase verdict word, so the output stays searchable for "pass"/"fail".
+      const mark = { pass: "✅ pass", fail: "❌ fail", unmapped: "⚪️ unmapped", error: "⚠️ error" }[result.verdict];
       console.error(`${mark.padEnd(8)} ${c.index}. ${c.raw}${result.detail ? `\n         -> ${result.detail}` : ""}`);
     }
   } finally {
+    await hideOverlay(session.page);
     const closed = await session.close();
     if (closed.video) video = path.relative(process.cwd(), closed.video);
   }
@@ -174,6 +183,13 @@ async function main(argv: string[]): Promise<number> {
   }
 
   return overall === "pass" ? 0 : 3;
+}
+
+
+function delayOpt(value: string | undefined): number {
+  const n = Number(value ?? "0");
+  if (!Number.isInteger(n) || n < 0) throw new UsageError(`--delay must be a whole number of milliseconds, got "${value}".`);
+  return n;
 }
 
 function numberOpt(v: string | undefined, name: string): number | undefined {

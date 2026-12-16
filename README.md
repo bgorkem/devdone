@@ -15,7 +15,7 @@ criteria (Given/When/Then) ──► parse ──► map to browser steps ──
 ```
 devdone parse  --file <criteria.md> | --issue <n> [--repo <owner/name>]
 devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app>
-               [--out <dir>] [--video] [--headed] [--repo <owner/name>]
+               [--out <dir>] [--video] [--headed] [--delay <ms>] [--repo <owner/name>]
                [--pr <n>] [--post]
 devdone --help | --version
 ```
@@ -29,6 +29,7 @@ devdone --help | --version
 | `-o, --out <dir>` | verify | Proof folder. Default `.devdone/proof`. Cleared at the start of each run. |
 | `--video` | verify | Also record a video (`run.webm`). |
 | `--headed` | verify | Show the browser window (default headless). |
+| `--delay <ms>` | verify | Pause this many milliseconds between steps and after each criterion, so a headed or recorded run is easy to follow. Default `0`. |
 | `--repo <owner/name>` | parse, verify | Repository for `--issue`/`--pr`. Default: the current repo. |
 | `--post` | verify | Actually post the comment to `--pr`. **Without it, commenting is a dry run**: the comment is printed and saved, nothing is sent. |
 | `-h, --help`, `-v, --version` | | Help and version. |
@@ -53,6 +54,9 @@ npm run build
 node dist/cli.js parse --file mock/criteria.md
 node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
 node dist/cli.js verify --file mock/criteria-failing.md --url mock/index.html --out .devdone/mock-failing --video
+
+# Demo run you can watch: show the browser and pause 1 second between steps.
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --headed --delay 1000 --video
 ```
 
 `mock/criteria-failing.md` contains one deliberately wrong expectation, clearly labelled, to show a failed check.

@@ -1,6 +1,7 @@
 import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
+import { installOverlay } from "./overlay.js";
 
 export interface ProofOptions {
   /** Folder for screenshots and video. */
@@ -35,6 +36,7 @@ export async function startProofSession(opts: ProofOptions): Promise<ProofSessio
     ...(opts.video ? { recordVideo: { dir: path.join(opts.outDir, "video") } } : {}),
   });
   context.setDefaultTimeout(5000);
+  await installOverlay(context);
   const page = await context.newPage();
   let shot = 0;
 

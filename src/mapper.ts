@@ -1,5 +1,6 @@
 import type { Criterion, CriterionResult } from "./types.js";
 import type { Locator, Page } from "playwright";
+import { setOverlay } from "./overlay.js";
 
 /**
  * Turn one Given/When/Then criterion into browser actions and assertions,
@@ -22,6 +23,10 @@ export interface StepMapper {
 export interface RunContext {
   /** The app URL, used to (re)open the page. */
   url: string;
+  /** Pause in milliseconds after each step, so headed and recorded runs are watchable. Default 0. */
+  delayMs?: number;
+  /** Show the criterion text in the step overlay. Default true. */
+  overlay?: boolean;
 }
 
 type Clause = "given" | "when" | "then";
@@ -233,8 +238,10 @@ async function runClause(page: Page, ctx: RunContext, clause: Clause, text: stri
   for (const piece of pieces) {
     const rule = RULES.find((r) => (r.clause === clause || r.clause === "any") && r.pattern.test(piece));
     if (!rule) return { status: "unmapped", detail: `no rule for ${clause} "${piece}"` };
+    if (showOverlay(ctx)) await setOverlay(page, shorten(currentRaw), clauseName(clause));
     try {
       await rule.run(page, ctx, piece.match(rule.pattern)!);
+      if (ctx.delayMs) await page.waitForTimeout(ctx.delayMs);
     } catch (err) {
       if (err instanceof AssertionFailed) return { status: "fail", detail: err.message };
       const msg = (err as Error).message.split("\n")[0] ?? "error";
@@ -247,8 +254,12 @@ async function runClause(page: Page, ctx: RunContext, clause: Clause, text: stri
 export const ruleMapper: StepMapper = {
   name: "rules",
   async run(page, ctx, criterion) {
+    currentRaw = criterion.raw;
+    const first: Clause = criterion.given.length ? "given" : criterion.when.length ? "when" : "then";
+    if (showOverlay(ctx)) await setOverlay(page, shorten(criterion.raw), clauseName(first));
     // Each criterion starts from a fresh load of the app.
     await page.goto(ctx.url, { waitUntil: "load" });
+    if (showOverlay(ctx)) await setOverlay(page, shorten(criterion.raw), clauseName(first));
     if (criterion.then.length === 0) {
       return { criterion, verdict: "unmapped", detail: "criterion has no Then clause" };
     }
@@ -267,3 +278,19 @@ export const ruleMapper: StepMapper = {
     return { criterion, verdict: "pass" };
   },
 };
+
+let currentRaw = "";
+
+function showOverlay(ctx: RunContext): boolean {
+  return ctx.overlay !== false;
+}
+
+function clauseName(clause: Clause): string {
+  return clause[0]!.toUpperCase() + clause.slice(1);
+}
+
+/** Shorten the criterion text for the overlay, ending with an ellipsis if too long. */
+function shorten(text: string, max = 90): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+}
