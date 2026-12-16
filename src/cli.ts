@@ -1,133 +1,199 @@
 #!/usr/bin/env node
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { parseCriteria } from "./parse-criteria.js";
 import { readIssueBody, linkedIssueForPr } from "./github.js";
-import { stubMapper } from "./mapper.js";
+import { ruleMapper } from "./mapper.js";
 import { startProofSession } from "./capture.js";
 import { formatComment } from "./report.js";
 import { commentOnPr } from "./comment.js";
 import type { CriterionResult, RunResult } from "./types.js";
 import { overallVerdict } from "./types.js";
 
-const HELP = `devdone — prove a PR meets its acceptance criteria
+const VERSION = "0.1.0";
+
+const HELP = `devdone ${VERSION} — prove a PR meets its acceptance criteria
 
 Usage:
-  devdone parse (--file <criteria.md> | --issue <n>) [--repo owner/name]
-      Print the Given/When/Then criteria found in a file or GitHub issue.
+  devdone parse  --file <criteria.md> | --issue <n> [--repo <owner/name>]
+  devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app>
+                 [--out <dir>] [--video] [--headed] [--repo <owner/name>]
+                 [--pr <n>] [--post]
+  devdone --help | --version
 
-  devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app-url>
-                 [--repo owner/name] [--video] [--out .devdone/proof] [--post]
-      Open the app in headless Chromium, run each criterion, save screenshots
-      (and a video with --video), and print the PR comment.
-      Commenting is a DRY RUN unless --post is given, and needs --pr.
+Commands:
+  parse     Print the Given/When/Then criteria found in the source, as JSON.
+  verify    Open the app in Chromium, check each criterion, save a screenshot
+            per criterion (and a video with --video), write verdict.md and
+            verdict.json to the output dir, and print the PR comment.
 
-  devdone --help
+Criteria source (pick one):
+  -f, --file <path>    Markdown/text file with Given/When/Then lines.
+      --issue <n>      GitHub issue number; its body is read with the gh CLI.
+      --pr <n>         Pull request number. For the criteria, the issue the PR
+                       closes is used (unless --file or --issue is given).
+                       Also the PR that the comment goes to.
 
-Nothing is ever posted to GitHub unless you pass --post.
+Target:
+  -u, --url <app>      URL of the running app, or a path to a local .html file.
+
+Output:
+  -o, --out <dir>      Where proof is saved. Default: .devdone/proof
+      --video          Also record a video of the run (run.webm).
+      --headed         Show the browser window (default: headless).
+
+GitHub:
+      --repo <owner/name>  Repository for --issue/--pr. Default: current repo.
+      --post           Actually post the comment to --pr. Without it, commenting
+                       is a DRY RUN: the comment is printed and saved only.
+
+Exit codes:
+  0  every criterion passed ("DevDone proven")
+  1  usage or runtime error
+  2  no Given/When/Then criteria found
+  3  not proven (a criterion failed, errored, or could not be mapped)
 `;
 
-async function main(argv: string[]): Promise<number> {
-  const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: {
-      file: { type: "string" },
-      issue: { type: "string" },
-      pr: { type: "string" },
-      repo: { type: "string" },
-      url: { type: "string" },
-      out: { type: "string", default: ".devdone/proof" },
-      video: { type: "boolean", default: false },
-      post: { type: "boolean", default: false },
-      help: { type: "boolean", short: "h", default: false },
-    },
-  });
+class UsageError extends Error {}
 
+async function main(argv: string[]): Promise<number> {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        file: { type: "string", short: "f" },
+        issue: { type: "string" },
+        pr: { type: "string" },
+        repo: { type: "string" },
+        url: { type: "string", short: "u" },
+        out: { type: "string", short: "o", default: ".devdone/proof" },
+        video: { type: "boolean", default: false },
+        headed: { type: "boolean", default: false },
+        post: { type: "boolean", default: false },
+        help: { type: "boolean", short: "h", default: false },
+        version: { type: "boolean", short: "v", default: false },
+      },
+    });
+  } catch (err) {
+    throw new UsageError((err as Error).message);
+  }
+  const { values, positionals } = parsed;
+
+  if (values.version) {
+    console.log(VERSION);
+    return 0;
+  }
   const command = positionals[0];
   if (values.help || !command) {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
+  if (positionals.length > 1) throw new UsageError(`Unexpected argument: ${positionals[1]}`);
+  if (command !== "parse" && command !== "verify") throw new UsageError(`Unknown command: ${command}`);
 
-  const pr = values.pr ? Number(values.pr) : undefined;
-  let issue = values.issue ? Number(values.issue) : undefined;
+  const pr = numberOpt(values.pr, "--pr");
+  let issue = numberOpt(values.issue, "--issue");
+  if (values.file && values.issue) throw new UsageError("Use either --file or --issue, not both.");
 
-  async function loadCriteriaText(): Promise<string> {
-    if (values.file) return readFile(values.file, "utf8");
+  async function loadCriteriaText(): Promise<{ text: string; source: string }> {
+    if (values.file) return { text: await readFile(values.file, "utf8"), source: values.file };
     if (issue === undefined && pr !== undefined) {
       issue = await linkedIssueForPr(pr, values.repo);
-      if (issue === undefined) throw new Error(`Could not find an issue linked from PR #${pr}; pass --issue.`);
+      if (issue === undefined) throw new UsageError(`Could not find an issue linked from PR #${pr}; pass --issue or --file.`);
     }
-    if (issue === undefined) throw new Error("Pass --file, --issue or --pr.");
-    return readIssueBody(issue, values.repo);
+    if (issue === undefined) throw new UsageError("Pass a criteria source: --file <path>, --issue <n> or --pr <n>.");
+    return { text: await readIssueBody(issue, values.repo), source: `issue #${issue}` };
   }
 
   if (command === "parse") {
-    const criteria = parseCriteria(await loadCriteriaText());
+    const { text } = await loadCriteriaText();
+    const criteria = parseCriteria(text);
     console.log(JSON.stringify(criteria, null, 2));
     return criteria.length ? 0 : 2;
   }
 
-  if (command === "verify") {
-    if (!values.url) throw new Error("verify needs --url <app-url> (the running app to check).");
-    if (values.post && pr === undefined) throw new Error("--post needs --pr <n>.");
-    const criteria = parseCriteria(await loadCriteriaText());
-    if (criteria.length === 0) throw new Error("No Given/When/Then criteria found.");
-
-    const startedAt = new Date().toISOString();
-    const session = await startProofSession({ outDir: values.out!, video: values.video! });
-    const results: CriterionResult[] = [];
-    try {
-      await session.page.goto(values.url, { waitUntil: "load" });
-      for (const c of criteria) {
-        let result: CriterionResult;
-        try {
-          result = await stubMapper.run(session.page, c);
-        } catch (err) {
-          result = { criterion: c, verdict: "error", detail: (err as Error).message };
-        }
-        result.screenshot = await session.screenshot(`criterion-${c.index}`);
-        results.push(result);
-      }
-    } finally {
-      var closed = await session.close();
-    }
-
-    const runResult: RunResult = {
-      url: values.url,
-      issue,
-      pr,
-      results,
-      video: closed.video,
-      startedAt,
-      finishedAt: new Date().toISOString(),
-    };
-    const body = formatComment(runResult);
-    console.log(body);
-
-    if (pr !== undefined) {
-      const outcome = await commentOnPr({ pr, repo: values.repo, body, post: values.post });
-      console.log(
-        outcome.posted
-          ? `\nPosted comment on PR #${pr}${outcome.url ? `: ${outcome.url}` : ""}`
-          : `\n[dry run] Nothing was posted to PR #${pr}. Re-run with --post to comment.`,
-      );
-    }
-
-    const verdict = overallVerdict(results);
-    return verdict === "pass" ? 0 : 3;
+  // verify
+  if (!values.url) throw new UsageError("verify needs --url <app> (a URL, or a path to a local .html file).");
+  if (values.post && pr === undefined) throw new UsageError("--post needs --pr <n>.");
+  const url = toAppUrl(values.url);
+  const { text, source } = await loadCriteriaText();
+  const criteria = parseCriteria(text);
+  if (criteria.length === 0) {
+    console.error(`devdone: no Given/When/Then criteria found in ${source}.`);
+    return 2;
   }
 
-  console.error(`Unknown command: ${command}\n`);
-  console.log(HELP);
-  return 1;
+  const outDir = path.resolve(values.out!);
+  const startedAt = new Date().toISOString();
+  const session = await startProofSession({ outDir, video: values.video!, headed: values.headed! });
+  const results: CriterionResult[] = [];
+  let video: string | undefined;
+  try {
+    for (const c of criteria) {
+      let result: CriterionResult;
+      try {
+        result = await ruleMapper.run(session.page, { url }, c);
+      } catch (err) {
+        result = { criterion: c, verdict: "error", detail: (err as Error).message.split("\n")[0] };
+      }
+      result.screenshot = path.relative(process.cwd(), await session.screenshot(`criterion-${c.index}-${result.verdict}`));
+      results.push(result);
+      const mark = { pass: "PASS", fail: "FAIL", unmapped: "UNMAPPED", error: "ERROR" }[result.verdict];
+      console.error(`${mark.padEnd(8)} ${c.index}. ${c.raw}${result.detail ? `\n         -> ${result.detail}` : ""}`);
+    }
+  } finally {
+    const closed = await session.close();
+    if (closed.video) video = path.relative(process.cwd(), closed.video);
+  }
+
+  const run: RunResult = { url, issue, pr, results, video, startedAt, finishedAt: new Date().toISOString() };
+  const overall = overallVerdict(results);
+  const body = formatComment(run);
+  await mkdir(outDir, { recursive: true });
+  await writeFile(path.join(outDir, "verdict.md"), body + "\n");
+  await writeFile(
+    path.join(outDir, "verdict.json"),
+    JSON.stringify({ verdict: overall, proven: overall === "pass", source, ...run }, null, 2) + "\n",
+  );
+
+  const passed = results.filter((r) => r.verdict === "pass").length;
+  console.log(`\n${overall === "pass" ? "DevDone proven" : "DevDone not proven"}: ${passed}/${results.length} criteria passed (${overall}).`);
+  console.log(`Proof: ${path.relative(process.cwd(), outDir) || "."}/ (verdict.md, verdict.json, screenshots${video ? ", video" : ""})`);
+
+  if (pr !== undefined) {
+    const outcome = await commentOnPr({ pr, repo: values.repo, body, post: values.post });
+    console.log(
+      outcome.posted
+        ? `Posted comment on PR #${pr}${outcome.url ? `: ${outcome.url}` : ""}`
+        : `[dry run] Nothing was posted to PR #${pr}. Pass --post to comment.\n\n${body}`,
+    );
+  }
+
+  return overall === "pass" ? 0 : 3;
+}
+
+function numberOpt(v: string | undefined, name: string): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw new UsageError(`${name} must be a positive whole number, got "${v}".`);
+  return n;
+}
+
+/** Accept http(s)/file URLs as-is; treat anything else as a local file path. */
+function toAppUrl(u: string): string {
+  if (/^(https?|file):\/\//i.test(u)) return u;
+  return pathToFileURL(path.resolve(u)).href;
 }
 
 main(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (err: Error) => {
     console.error(`devdone: ${err.message}`);
+    if (err instanceof UsageError) console.error("Run \"devdone --help\" for usage.");
     process.exit(1);
   },
 );

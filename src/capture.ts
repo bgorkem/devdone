@@ -1,12 +1,14 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
 
 export interface ProofOptions {
-  /** Folder for screenshots and video. Default: .devdone/proof */
+  /** Folder for screenshots and video. */
   outDir: string;
   /** Record a video of the whole run. */
   video: boolean;
+  /** Show the browser window instead of running headless. */
+  headed?: boolean;
   viewport?: { width: number; height: number };
 }
 
@@ -21,19 +23,18 @@ export interface ProofSession {
   close(): Promise<{ video?: string }>;
 }
 
-/**
- * Start a headless Chromium session for a proof run.
- * Playwright is imported lazily so the parser and comment commands work
- * without browsers installed.
- */
+/** Start a Chromium session for a proof run. */
 export async function startProofSession(opts: ProofOptions): Promise<ProofSession> {
   const { chromium } = await import("playwright");
+  // Start each run with a clean proof folder.
+  await rm(opts.outDir, { recursive: true, force: true });
   await mkdir(opts.outDir, { recursive: true });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: !opts.headed });
   const context = await browser.newContext({
     viewport: opts.viewport ?? { width: 1280, height: 800 },
     ...(opts.video ? { recordVideo: { dir: path.join(opts.outDir, "video") } } : {}),
   });
+  context.setDefaultTimeout(5000);
   const page = await context.newPage();
   let shot = 0;
 
@@ -51,7 +52,13 @@ export async function startProofSession(opts: ProofOptions): Promise<ProofSessio
     async close() {
       const video = page.video();
       await context.close(); // finalises the video file
-      const videoPath = video ? await video.path() : undefined;
+      let videoPath: string | undefined;
+      if (video) {
+        const target = path.join(opts.outDir, "run.webm");
+        await rename(await video.path(), target);
+        videoPath = target;
+        await rm(path.join(opts.outDir, "video"), { recursive: true, force: true });
+      }
       await browser.close();
       return videoPath ? { video: videoPath } : {};
     },

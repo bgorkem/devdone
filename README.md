@@ -2,86 +2,88 @@
 
 **DevDone proves that a pull request actually does what its issue asked for.**
 
-You write acceptance criteria as Given/When/Then in a GitHub issue. DevDone reads them, opens the app in a headless Playwright browser, walks through each criterion, takes screenshots (or a short video) as proof, and comments the verdict on the pull request. When every criterion passes, the comment is headed **DevDone proven**.
+You write acceptance criteria as Given/When/Then in a GitHub issue. DevDone reads them, opens the app in a Chromium browser driven by Playwright, walks through each criterion, saves a screenshot per criterion (or a video of the run) as proof, and prepares a comment with the verdict for the pull request. When every criterion passes, the verdict is **DevDone proven**.
 
 ```
-issue (Given/When/Then) ──► parse ──► map to browser steps ──► run in Playwright ──► screenshot / video ──► PR comment
+criteria (Given/When/Then) ──► parse ──► map to browser steps ──► run in Playwright ──► screenshots / video ──► verdict + PR comment (dry run by default)
 ```
 
-> Status: early scaffold. Parsing, the browser session, screenshots/video and comment formatting work. The core step that maps Given/When/Then text to browser actions is a stub (`src/mapper.ts`), so `verify` currently reports every criterion as `unmapped` and never says "proven".
+> Status: CLI ready for review. Parsing, the browser run, screenshots/video, verdict files and comment formatting work. The step mapping (`src/mapper.ts`) is a first rule-based version that understands simple phrases such as headings, fields, buttons, errors and confirmations. Anything it cannot map is reported as `unmapped`, never as a pass.
 
-## How it works
+## CLI
 
-1. **Read the criteria.** From a markdown file, a GitHub issue (`--issue`), or the issue a PR closes (`--pr`), using your existing `gh` login.
-2. **Parse Given/When/Then.** Each criterion is split into its Given, When and Then clauses (`src/parse-criteria.ts`).
-3. **Map steps to the browser.** Turn each clause into Playwright actions and assertions (`src/mapper.ts`, to be written).
-4. **Capture proof.** Headless Chromium, a screenshot after each criterion, optional video of the run (`src/capture.ts`).
-5. **Report.** A markdown table of criteria and verdicts (`src/report.ts`), posted as a PR comment only when you pass `--post` (`src/comment.ts`). Commenting is a dry run by default.
+```
+devdone parse  --file <criteria.md> | --issue <n> [--repo <owner/name>]
+devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app>
+               [--out <dir>] [--video] [--headed] [--repo <owner/name>]
+               [--pr <n>] [--post]
+devdone --help | --version
+```
 
-## Quick start
+| Argument | Applies to | Meaning |
+|---|---|---|
+| `-f, --file <path>` | parse, verify | Markdown/text file with Given/When/Then lines. |
+| `--issue <n>` | parse, verify | GitHub issue whose body holds the criteria (read with your `gh` login). |
+| `--pr <n>` | verify (parse: criteria only) | Pull request. Its linked issue ("Closes #n") supplies the criteria unless `--file` or `--issue` is given, and it is the PR the comment goes to. |
+| `-u, --url <app>` | verify | URL of the running app, or a path to a local `.html` file. |
+| `-o, --out <dir>` | verify | Proof folder. Default `.devdone/proof`. Cleared at the start of each run. |
+| `--video` | verify | Also record a video (`run.webm`). |
+| `--headed` | verify | Show the browser window (default headless). |
+| `--repo <owner/name>` | parse, verify | Repository for `--issue`/`--pr`. Default: the current repo. |
+| `--post` | verify | Actually post the comment to `--pr`. **Without it, commenting is a dry run**: the comment is printed and saved, nothing is sent. |
+| `-h, --help`, `-v, --version` | | Help and version. |
+
+Exit codes: `0` every criterion passed, `1` usage or runtime error, `2` no criteria found, `3` not proven (failed, errored or unmapped).
+
+Each `verify` run writes to the output folder:
+- `NN-criterion-N-<verdict>.png`: a screenshot after each criterion
+- `run.webm`: the video, with `--video`
+- `verdict.md`: the PR comment text
+- `verdict.json`: the machine-readable result
+
+## Try it on the mock app
+
+The [mock app](mock/README.md) is a tiny static sign-up page, separate from the finance tracker.
 
 ```bash
 npm install
 npx playwright install chromium
 npm run build
 
-# Parse criteria from a file
-node dist/cli.js parse --file reference/finance-tracker/steps/step-1.md
-
-# Verify a running app (dry run: prints the comment, posts nothing)
-node dist/cli.js verify --file reference/finance-tracker/steps/step-1.md --url http://localhost:5173 --video
+node dist/cli.js parse --file mock/criteria.md
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
+node dist/cli.js verify --file mock/criteria-failing.md --url mock/index.html --out .devdone/mock-failing --video
 ```
 
-| Command | What it does |
-|---|---|
-| `devdone parse (--file <md> \| --issue <n>) [--repo owner/name]` | Print the parsed criteria as JSON. |
-| `devdone verify (--file <md> \| --issue <n> \| --pr <n>) --url <app> [--video] [--out <dir>] [--post]` | Run the proof, save screenshots/video under `.devdone/proof`, print the PR comment. |
+`mock/criteria-failing.md` contains one deliberately wrong expectation, clearly labelled, to show a failed check.
 
-Nothing is posted to GitHub unless `--post` is given together with `--pr`.
+## How it works
+
+1. **Read the criteria** from `--file`, `--issue`, or the issue linked from `--pr` (`src/github.ts`).
+2. **Parse Given/When/Then** into clauses (`src/parse-criteria.ts`).
+3. **Map clauses to browser steps** with a phrase-rule table (`src/mapper.ts`). Each criterion starts from a fresh load of the app.
+4. **Capture proof** with Playwright (`src/capture.ts`).
+5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`).
 
 ## Project layout
 
 ```
 src/
-  cli.ts              command-line entry
+  cli.ts              command-line entry, arguments and exit codes
   parse-criteria.ts   Given/When/Then parser
-  github.ts           read issue / linked issue via gh
-  mapper.ts           Given/When/Then -> Playwright steps (stub, the core to write)
+  github.ts           read an issue / a PR's linked issue via gh
+  mapper.ts           Given/When/Then -> Playwright steps (rule-based first version)
   capture.ts          Playwright session, screenshots, video
-  report.ts           PR comment markdown ("DevDone proven" / "DevDone not proven")
+  report.ts           verdict markdown ("DevDone proven" / "DevDone not proven")
   comment.ts          PR comment via gh, dry run by default
-reference/finance-tracker/   example app with step-by-step stage branches
-scripts/verify-reference.mjs hand-written Playwright checks for the reference stages
-test/                        parser and dry-run tests
+mock/                        static mock page and sample criteria for trying the CLI
+reference/finance-tracker/   skeleton: the seven planned stages' criteria in steps/
+test/                        parser, mapper and dry-run tests
 ```
 
-## Step-by-step guide: build the Finance Tracker with DevDone
+## Later: the Finance Tracker reference app
 
-The [reference app](reference/finance-tracker/README.md) is a personal finance tracker built in seven stages. Each stage is a branch that builds on the previous one, and each has one set of acceptance criteria in `reference/finance-tracker/steps/step-N.md`.
-
-| Branch | Stage |
-|---|---|
-| `main` | Step 0: project scaffold and criteria files, no app code |
-| `step-1` | App shell: "Finance Tracker" heading and empty "Expenses" area |
-| `step-2` | Expense entry form with validation |
-| `step-3` | Expense list with a running total |
-| `step-4` | Persist expenses in `localStorage`, "Clear all" |
-| `step-5` | Filter the list by category |
-| `step-6` | Bar chart of spending by category |
-| `step-7` | GBP/USD display toggle at a fixed demo rate |
-
-How to follow along:
-
-1. Check out the stage before the one you want to build, for example `git checkout -b my-step-2 step-1`.
-2. Read that stage's criteria, for example `reference/finance-tracker/steps/step-2.md`. In a real repo this text would be the GitHub issue.
-3. Implement the stage (or let a coding agent do it).
-4. Start the app: `cd reference/finance-tracker && npm install && npm run dev`.
-5. Run DevDone against it: `node dist/cli.js verify --file reference/finance-tracker/steps/step-2.md --url http://localhost:5173`.
-6. Compare with the finished stage: `git checkout step-2`, or see the diff with `git diff step-1 step-2`.
-
-Until the mapper in `src/mapper.ts` is written, you can check a finished stage with the hand-written Playwright checks: `node scripts/verify-reference.mjs 2`.
-
-**Seeing a failed check.** To show DevDone catching a problem, seed a deliberate bug on a scratch branch, for example make the total not update after adding an expense on step 3. Label the branch and commit clearly (such as `demo/step-3-total-bug`) so nobody mistakes it for a finished stage. No bugs are seeded in this repo.
+The [reference app](reference/finance-tracker/README.md) is planned as seven stages, each with its own acceptance criteria in `reference/finance-tracker/steps/step-N.md`. It is only a skeleton for now and will be built after the CLI layout is agreed. A deliberate bug can be seeded on a clearly labelled scratch branch later, to show DevDone catching a failed check. No bugs are seeded in this repo.
 
 ## Development
 

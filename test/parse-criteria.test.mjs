@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseCriteria } from "../dist/parse-criteria.js";
+import { splitConjunctions } from "../dist/mapper.js";
 import { formatComment } from "../dist/report.js";
 import { commentOnPr } from "../dist/comment.js";
 
@@ -14,23 +15,29 @@ test("parses single-line Given/When/Then bullets", () => {
 });
 
 test("parses Given/Then without When, and multi-line criteria", () => {
-  const c = parseCriteria("Given the page loads, then an empty area labelled \"Expenses\" is visible.\n\nGiven £20 Food\nWhen the page is reloaded\nThen both rows are still shown\nAnd the total still reads £35.00");
+  const c = parseCriteria('Given the page loads, then an empty area labelled "Expenses" is visible.\n\nGiven £20 Food\nWhen the page is reloaded\nThen both rows are still shown\nAnd the total still reads £35.00');
   assert.equal(c.length, 2);
   assert.deepEqual(c[0].when, []);
   assert.deepEqual(c[1].then, ["both rows are still shown", "the total still reads £35.00"]);
 });
 
 test("ignores headings and prose", () => {
-  const c = parseCriteria("# Step 1\n\nSome prose with then in it.\n\n- Given the app is opened, when the page loads, then the heading \"Finance Tracker\" is visible.");
+  const c = parseCriteria('# Step 1\n\nSome prose with then in it.\n\n- Given the app is opened, when the page loads, then the heading "Finance Tracker" is visible.');
   assert.equal(c.length, 1);
 });
 
-test("parses every reference step file", async () => {
+test("parses every reference step file and the mock criteria", async () => {
   const expected = { 1: 2, 2: 3, 3: 3, 4: 2, 5: 3, 6: 3, 7: 3 };
   for (const [n, count] of Object.entries(expected)) {
     const text = await readFile(`reference/finance-tracker/steps/step-${n}.md`, "utf8");
     assert.equal(parseCriteria(text).length, count, `step-${n}`);
   }
+  assert.equal(parseCriteria(await readFile("mock/criteria.md", "utf8")).length, 5);
+});
+
+test("splits 'and' outside quotes only", () => {
+  assert.deepEqual(splitConjunctions('the name is "Bulent" and the email is "not-an-email"'), ['the name is "Bulent"', 'the email is "not-an-email"']);
+  assert.deepEqual(splitConjunctions('a confirmation "Welcome, Bulent!" appears and the form is cleared'), ['a confirmation "Welcome, Bulent!" appears', "the form is cleared"]);
 });
 
 test("comment is dry run by default", async () => {

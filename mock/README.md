@@ -1,0 +1,14 @@
+# Mock app
+
+A tiny static sign-up page, separate from the finance tracker reference app, for trying the DevDone CLI.
+
+- `index.html`: heading "Mock Signup", a form with Name and Email, a "Sign up" button, an error or confirmation message.
+- `criteria.md`: five Given/When/Then criteria that should all pass.
+- `criteria-failing.md`: three criteria, one of which deliberately expects the wrong heading, to show a failed check.
+
+```bash
+npm run build
+node dist/cli.js parse --file mock/criteria.md
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
+node dist/cli.js verify --file mock/criteria-failing.md --url mock/index.html --out .devdone/mock-failing --video
+```

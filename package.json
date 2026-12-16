@@ -20,8 +20,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
-    "test:reference": "node scripts/verify-reference.mjs",
-    "devdone": "npm run build && node dist/cli.js"
+    "devdone": "npm run build && node dist/cli.js",
+    "mock": "npm run build && node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock"
   },
   "keywords": [
     "acceptance-criteria",

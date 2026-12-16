@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock Signup</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 480px; margin: 40px auto; color: #1d2433; }
+      label { display: block; margin: 12px 0 4px; }
+      input { font: inherit; padding: 6px 8px; width: 100%; box-sizing: border-box; }
+      button { font: inherit; margin-top: 16px; padding: 6px 14px; }
+      .error { color: #b42318; }
+      .confirmation { color: #067647; }
+    </style>
+  </head>
+  <body>
+    <h1>Mock Signup</h1>
+    <section aria-labelledby="signup-heading">
+      <h2 id="signup-heading">Sign up</h2>
+      <form id="signup" novalidate>
+        <label for="name">Name</label>
+        <input id="name" name="name" type="text" />
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" />
+        <button type="submit">Sign up</button>
+      </form>
+      <p id="message" hidden></p>
+    </section>
+    <script>
+      const form = document.getElementById("signup");
+      const message = document.getElementById("message");
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const name = form.elements.name.value.trim();
+        const email = form.elements.email.value.trim();
+        message.hidden = false;
+        if (!name) {
+          message.className = "error";
+          message.setAttribute("role", "alert");
+          message.textContent = "Please enter your name";
+          return;
+        }
+        if (!email.includes("@")) {
+          message.className = "error";
+          message.setAttribute("role", "alert");
+          message.textContent = "Please enter a valid email";
+          return;
+        }
+        message.className = "confirmation";
+        message.setAttribute("role", "status");
+        message.textContent = "Welcome, " + name + "!";
+        form.reset();
+      });
+    </script>
+  </body>
+</html>
