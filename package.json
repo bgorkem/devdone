@@ -1,0 +1,39 @@
+{
+  "name": "devdone",
+  "version": "0.1.0",
+  "description": "Prove a pull request meets the Given/When/Then acceptance criteria in its GitHub issue, in a real browser, with screenshot or video proof.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Bulent Gorkem",
+  "bin": {
+    "devdone": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:reference": "node scripts/verify-reference.mjs",
+    "devdone": "npm run build && node dist/cli.js"
+  },
+  "keywords": [
+    "acceptance-criteria",
+    "playwright",
+    "github",
+    "pull-request",
+    "verification",
+    "cli"
+  ],
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "playwright": "^1.57.0",
+    "typescript": "^5.7.0"
+  }
+}
