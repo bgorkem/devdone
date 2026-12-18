@@ -54,7 +54,7 @@ Checked again while writing this file:
 - Mock app (`mock/`): static sign-up page. The step label in the top-right is drawn by the CLI. Re-run on 18 Dec 2026, headless: `mock/criteria.md` was **DevDone proven**, 5/5, exit `0`; `mock/criteria-failing.md` was **DevDone not proven**, 2/3, exit `3` (the deliberate wrong heading). A headed run with `--delay` is the watchable demo in the README.
 - Reference app (`reference/finance-tracker/`): Vite + React + TypeScript. Stage 1 is the shell in `src/` (heading "Finance Tracker" and an empty Expenses panel). `steps/step-2.md` … `steps/step-7.md` are still criteria only.
 
-`src/mapper.ts` is rule-based. A clause with no matching phrase is `⚪️ unmapped`, never a pass. Each criterion starts with a fresh `page.goto`.
+The agent in `src/agent.ts` runs each criterion. `src/mapper.ts` is only the generic phrase fallback. A clause with no model step and no rule is `⚪️ unmapped`, never a pass. Each criterion starts in a fresh browser context.
 
 ## Known gaps
 
@@ -63,7 +63,7 @@ From the 16 Dec public-repo readiness review. The README items are documented in
 1. **README (addressed in this change).** The step overlay is described in `README.md` and `mock/README.md`. `src/overlay.ts` is in the project layout. Known limitations now say that `--issue` / `--pr` are untested, that attaching proof files is still a TODO, and that the CLI is run with `node dist/cli.js` or `npx devdone`.
 2. **`.gitignore`, still open.** A custom `--out` path outside `.devdone/` is not ignored. `.env.*` would also ignore a future `.env.example`; `!.env.example` would keep that file.
 3. **Reload flicker, still open.** Every criterion calls `page.goto`, so a headed or video run flashes between criteria. Reloading only when the URL or state must reset is undecided.
-4. **GitHub criteria path, partly open.** `--issue` was run locally against issue #2 for the app shell (proven, 2/2). The CI workflow uses `--pr` when the pull request closes an issue. A pull request that closes nothing is checked against `reference/finance-tracker/steps/step-1.md`. `--pr` has not yet been observed on a pull request that closes an issue.
+4. **GitHub criteria path, partly open.** `--issue` was run locally against issue #2 for the app shell (proven, 2/2). The CI workflow uses `--pr` when the pull request closes an issue. A pull request that closes nothing is checked against `reference/finance-tracker/steps/step-4.md`. `--pr` has not yet been observed on a pull request that closes an issue.
 5. **Proof attachment, still open.** `src/report.ts` tells the comment that screenshots and video are local and that attaching them is a TODO. `--post` sends markdown only (`src/comment.ts`).
 6. **Playwright packaging, still open.** Playwright is a devDependency, and the CLI imports it to launch Chromium. A published install that skips devDependencies would not include it. Whether it belongs in `dependencies` is undecided.
 
@@ -73,7 +73,7 @@ Do these as their own stages, after Bulent picks one. Do not fold them into a Fi
 
 ### Separate judge model
 
-The GitHub description says the CLI proves acceptance criteria with Playwright and a separate judge model. Today `src/mapper.ts` is only the phrase-rule table. The design for an LLM agent above a deterministic CLI, including discovery cache and a later MCP boundary, is in [DESIGN.md](DESIGN.md). That file is design only and is not built. No secrets are hardcoded and no tokens are printed.
+The GitHub description says the CLI proves acceptance criteria with Playwright and a separate judge model. The agent, the control cache, and the generic tool boundary are implemented. The design and the decisions it shipped with are in [DESIGN.md](DESIGN.md). An MCP server is still a later phase. `src/mapper.ts` is only the generic phrase-rule fallback. No secrets are hardcoded and no tokens are printed.
 
 ### GitHub end to end
 

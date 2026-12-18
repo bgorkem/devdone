@@ -54,11 +54,15 @@ test("runs share one artifact name and replay older reports only once", () => {
   assert.deepEqual(priorVersions([...older, { name: "DevDone", commit_oid: "d8c2b47", body: "## DevDone proven" }]), []);
 });
 
-test("adding an expense is a Given or When action, not a Then proof", () => {
-  assert.equal(hasRule("given", "£20 Food was added"), true);
-  assert.equal(hasRule("when", "£20 Food is added"), true);
+test("domain phrases are not rules, and a Then click is not an action", () => {
+  assert.equal(hasRule("given", "£20 Food was added"), false);
+  assert.equal(hasRule("when", "£20 Food is added"), false);
   assert.equal(hasRule("then", "£20 Food is added"), false);
-  assert.equal(hasRule("given", "the list is empty"), true);
+  assert.equal(hasRule("given", "the list is empty"), false);
+  assert.equal(hasRule("then", "the list shows 0 rows"), false);
+  assert.equal(hasRule("when", "the page is reloaded"), true);
+  assert.equal(hasRule("when", '"Clear all" is clicked'), true);
+  assert.equal(hasRule("then", '"Clear all" is clicked'), false);
 });
 
 test("comment keeps the verdict and a stable marker", () => {

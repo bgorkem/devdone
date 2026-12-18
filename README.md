@@ -8,7 +8,7 @@ You write acceptance criteria as Given/When/Then in a GitHub issue. DevDone read
 criteria (Given/When/Then) ──► parse ──► map to browser steps ──► run in Playwright ──► screenshots / video ──► verdict + PR comment (dry run by default)
 ```
 
-> Status: CLI ready for review. Parsing, the browser run, screenshots/video, verdict files and comment formatting work. The step mapping (`src/mapper.ts`) is a first rule-based version that understands simple phrases such as headings, fields, buttons, errors and confirmations. Anything it cannot map is reported as `unmapped`, never as a pass.
+> Status: the CLI runs each criterion through the agent. A model step is checked on the page with the generic tools. Phrases the model does not resolve fall back to the phrase table in `src/mapper.ts`. Anything still unmatched is `unmapped`, never a pass.
 
 ## CLI
 
@@ -67,13 +67,13 @@ node dist/cli.js verify --file mock/criteria.md --url mock/index.html --headed -
 
 1. **Read the criteria** from `--file`, `--issue`, or the issue linked from `--pr` (`src/github.ts`).
 2. **Parse Given/When/Then** into clauses (`src/parse-criteria.ts`).
-3. **Map clauses to browser steps** with a phrase-rule table (`src/mapper.ts`). Each criterion starts from a fresh load of the app.
+3. **Interpret each clause.** When `DEVDONE_MODEL_API_KEY` is set, the agent asks an OpenAI-compatible chat model for one structured step (`src/agent.ts`, `src/model.ts`). A cache hit skips the model (`src/cache.ts`). If the model cannot resolve the clause, the generic phrase-rule table runs (`src/mapper.ts`). Each criterion starts in a fresh browser context.
 4. **Capture proof** with Playwright (`src/capture.ts`). The run shows the current Given, When, or Then clause in the top-right of the page (`src/overlay.ts`), so it appears in the window, the screenshots, and the video.
 5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`).
 
 ## Design: three layers
 
-**Design only. Not implemented.** The proposed split between the CI job, an LLM agent, and the deterministic CLI is written up in [docs/DESIGN.md](docs/DESIGN.md). That document is for review. The CLI still maps phrases with the rule table in `src/mapper.ts`.
+The CI job, the LLM agent, and the deterministic CLI are described in [docs/DESIGN.md](docs/DESIGN.md). The CLI acts on the page only through locate, fill, click, read, reload, and count (`src/tools.ts`). An MCP server for those tools is not built yet. The model key is `DEVDONE_MODEL_API_KEY` and is never printed. `--cache` is the shared control map; a hit does not call the model.
 
 ## Step overlay
 
@@ -86,14 +86,20 @@ src/
   cli.ts              command-line entry, arguments and exit codes
   parse-criteria.ts   Given/When/Then parser
   github.ts           read an issue / a PR's linked issue via gh
-  mapper.ts           Given/When/Then -> Playwright steps (rule-based first version)
-  capture.ts          Playwright session, screenshots, video
+  mapper.ts           generic phrase rules, used when the model cannot resolve a clause
+  agent.ts            turns a clause into a structured step and runs the tools
+  model.ts            chat-completions client, retries, and the token budget
+  discover.ts         live control list, DOM-shape hash, and unique matches
+  cache.ts            control and scenario cache shared by CI and local runs
+  tools.ts            locate, fill, click, read, reload, count (MCP boundary, in-process)
+  capture.ts          Playwright session, one fresh context per criterion, screenshots, video
   overlay.ts          Given/When/Then step label in the top-right of the page
   report.ts           verdict markdown ("DevDone proven" / "DevDone not proven")
   comment.ts          PR comment via gh, dry run by default
 mock/                        static mock page and sample criteria for trying the CLI
 reference/finance-tracker/   stages 1–4 (through browser save); later criteria in steps/
-test/                        parser, mapper and dry-run tests
+test/                        unit tests; no Finance Tracker build
+scripts/e2e-finance.mjs      step 4 against the real model (`npm run test:e2e`)
 ```
 
 ## Later: the Finance Tracker reference app
@@ -107,7 +113,9 @@ npm run typecheck
 npm test
 ```
 
-Pull requests run [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml). After the finance tracker production build, DevDone checks the issue the pull request closes, or `reference/finance-tracker/steps/step-1.md` when it does not close one. The verdict is published as a **DevDone** report on the pull request's Artifacts tab, with a screenshot in each row, and the same verdict is kept up to date in one pull request comment for people who do not have that preview enabled. A pull request from a fork still runs the check and uploads the proof as the `devdone-proof` workflow artifact. It does not publish the pull request artifact or the comment, because that run cannot write.
+`npm test` does not build or launch the Finance Tracker. That check is `npm run test:e2e`. It needs `DEVDONE_MODEL_API_KEY` and calls the real model against step 4, then runs the same criteria again from the cache.
+
+Pull requests run [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml). After the finance tracker production build, DevDone checks the issue the pull request closes, or `reference/finance-tracker/steps/step-4.md` when it does not close one. The job passes `--cache reference/finance-tracker/devdone-cache.json`. `DEVDONE_MODEL_API_KEY` comes from the repository secret when a cold run needs the model. The verdict is published as a **DevDone** report on the pull request's Artifacts tab, with a screenshot in each row, and the same verdict is kept up to date in one pull request comment for people who do not have that preview enabled. A pull request from a fork still runs the check and uploads the proof as the `devdone-proof` workflow artifact. It does not publish the pull request artifact or the comment, because that run cannot write.
 
 ## Known limitations
 

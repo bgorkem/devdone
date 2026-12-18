@@ -13,14 +13,6 @@ export interface Criterion {
 
 export type Verdict = "pass" | "fail" | "unmapped" | "error";
 
-/** A browser action or assertion the mapper wants to run. */
-export interface PlannedStep {
-  clause: "given" | "when" | "then";
-  text: string;
-  /** Human-readable description of the action, filled in by the mapper. */
-  action?: string;
-}
-
 export interface CriterionResult {
   criterion: Criterion;
   verdict: Verdict;
@@ -28,6 +20,8 @@ export interface CriterionResult {
   detail?: string;
   /** Screenshot taken after this criterion ran. */
   screenshot?: string;
+  /** Model calls made while checking this criterion. */
+  modelCalls?: number;
 }
 
 export interface RunResult {
@@ -38,6 +32,8 @@ export interface RunResult {
   video?: string;
   startedAt: string;
   finishedAt: string;
+  /** Model calls for the whole run. Zero on a full cache hit. */
+  modelCalls?: number;
 }
 
 export function overallVerdict(results: CriterionResult[]): Verdict {
