@@ -6,7 +6,6 @@ import type { Locator, Page } from "playwright";
  * talk to Playwright except through them.
  */
 export const MCP_TOOLS = ["locate", "fill", "click", "read", "reload", "count"] as const;
-export type McpTool = (typeof MCP_TOOLS)[number];
 
 export class AssertionFailed extends Error {}
 
@@ -109,11 +108,6 @@ export async function expectVisible(locator: Locator, what: string): Promise<voi
   } catch {
     throw new AssertionFailed(`${what} is not visible`);
   }
-}
-
-export async function expectHidden(locator: Locator, what: string): Promise<void> {
-  const visible = await locator.first().isVisible().catch(() => false);
-  if (visible) throw new AssertionFailed(`${what} is visible but should not be`);
 }
 
 export async function expectTextVisible(page: Page, text: string): Promise<void> {

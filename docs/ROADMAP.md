@@ -54,7 +54,7 @@ Checked again while writing this file:
 - Mock app (`mock/`): static sign-up page. The step label in the top-right is drawn by the CLI. Re-run on 18 Dec 2026, headless: `mock/criteria.md` was **DevDone proven**, 5/5, exit `0`; `mock/criteria-failing.md` was **DevDone not proven**, 2/3, exit `3` (the deliberate wrong heading). A headed run with `--delay` is the watchable demo in the README.
 - Reference app (`reference/finance-tracker/`): Vite + React + TypeScript. Stage 1 is the shell in `src/` (heading "Finance Tracker" and an empty Expenses panel). `steps/step-2.md` … `steps/step-7.md` are still criteria only.
 
-`src/mapper.ts` is rule-based. A clause with no matching phrase is `⚪️ unmapped`, never a pass. Each criterion starts with a fresh `page.goto`.
+The agent in `src/agent.ts` runs each criterion. `src/mapper.ts` is only the generic phrase fallback. A clause with no model step and no rule is `⚪️ unmapped`, never a pass. Each criterion starts in a fresh browser context.
 
 ## Known gaps
 

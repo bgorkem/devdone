@@ -10,21 +10,12 @@ import {
   expectTextVisible,
   expectVisible,
   field,
-  openApp,
   reload,
 } from "./tools.js";
 
 /**
- * Turn one Given/When/Then criterion into browser actions and assertions,
- * run them, and return a verdict.
- *
- * This is a first, rule-based version: each clause is matched against a small
- * table of phrase patterns (see RULES below). Anything that matches no rule is
- * reported as "unmapped", never as a pass, so DevDone only says "proven" when
- * every clause was actually checked.
- *
- * The table stays generic. Phrases it does not recognise are unmapped.
- * The agent in `agent.ts` tries a model first and falls back to this table.
+ * Generic phrase table. The agent calls `runRulePiece` when a model step is
+ * missing or rejected. A phrase with no rule is unmapped, never a pass.
  */
 export interface StepMapper {
   readonly name: string;
@@ -256,33 +247,6 @@ export async function runRulePiece(page: Page, ctx: RunContext, clause: Clause, 
 export function beginCriterion(raw: string): void {
   currentRaw = raw;
 }
-
-export const ruleMapper: StepMapper = {
-  name: "rules",
-  async run(page, ctx, criterion) {
-    beginCriterion(criterion.raw);
-    const first: Clause = criterion.given.length ? "given" : criterion.when.length ? "when" : "then";
-    if (showOverlay(ctx)) await setOverlay(page, shorten(criterion.raw), clauseName(first));
-    await openApp(page, ctx.url);
-    if (showOverlay(ctx)) await setOverlay(page, shorten(criterion.raw), clauseName(first));
-    if (criterion.then.length === 0) {
-      return { criterion, verdict: "unmapped", detail: "criterion has no Then clause" };
-    }
-    const clauses: [Clause, string[]][] = [
-      ["given", criterion.given],
-      ["when", criterion.when],
-      ["then", criterion.then],
-    ];
-    for (const [clause, texts] of clauses) {
-      for (const text of texts) {
-        const out = await runRulePiece(page, ctx, clause, text);
-        if (out.status === "fail") return { criterion, verdict: "fail", detail: out.detail };
-        if (out.status === "unmapped") return { criterion, verdict: "unmapped", detail: out.detail };
-      }
-    }
-    return { criterion, verdict: "pass" };
-  },
-};
 
 let currentRaw = "";
 

@@ -13,14 +13,6 @@ export interface Criterion {
 
 export type Verdict = "pass" | "fail" | "unmapped" | "error";
 
-/** A browser action or assertion the mapper wants to run. */
-export interface PlannedStep {
-  clause: "given" | "when" | "then";
-  text: string;
-  /** Human-readable description of the action, filled in by the mapper. */
-  action?: string;
-}
-
 export interface CriterionResult {
   criterion: Criterion;
   verdict: Verdict;

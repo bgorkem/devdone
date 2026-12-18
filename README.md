@@ -8,7 +8,7 @@ You write acceptance criteria as Given/When/Then in a GitHub issue. DevDone read
 criteria (Given/When/Then) ──► parse ──► map to browser steps ──► run in Playwright ──► screenshots / video ──► verdict + PR comment (dry run by default)
 ```
 
-> Status: CLI ready for review. Parsing, the browser run, screenshots/video, verdict files and comment formatting work. The step mapping (`src/mapper.ts`) is a first rule-based version that understands simple phrases such as headings, fields, buttons, errors and confirmations. Anything it cannot map is reported as `unmapped`, never as a pass.
+> Status: the CLI runs each criterion through the agent. A model step is checked on the page with the generic tools. Phrases the model does not resolve fall back to the phrase table in `src/mapper.ts`. Anything still unmatched is `unmapped`, never a pass.
 
 ## CLI
 
