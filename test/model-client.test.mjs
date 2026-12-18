@@ -75,6 +75,19 @@ test("a schema miss is not a step", () => {
   assert.equal(asStep({ unresolved: true }, "when")?.unresolved, true);
 });
 
+test("a numeric string and a wrapped add-item still validate", () => {
+  const step = asStep(
+    { result: { intent: "add-item", item: { name: "red widgets", value: "2", unit: "item" } } },
+    "given",
+  );
+  assert.equal(step?.intent, "add-item");
+  assert.equal(step?.item?.value, 2);
+  assert.equal(asStep({ intent: "row-count", expected: "0", target: { purpose: "list" } }, "then")?.expected, 0);
+  const kept = asStep({ unresolved: true, intent: "add-item", item: { name: "red widgets", value: 2 } }, "given");
+  assert.equal(kept?.intent, "add-item");
+  assert.equal(kept?.unresolved, undefined);
+});
+
 test("a no-op or a clause-incompatible intent is rejected", () => {
   assert.equal(asStep({ intent: "noop" }, "when"), null);
   assert.equal(asStep({ intent: "click", target: { name: "Save" } }, "then"), null);

@@ -72,9 +72,15 @@ const SYSTEM = `You translate one acceptance-criteria clause into one JSON objec
 The application is unknown. Do not invent selectors or field labels.
 Given and When are actions only: add-item, click, fill, reload.
 Then is an assertion only: text-visible, number-equals, row-count, row-contains.
-Return {"unresolved":true} for anything else. Do not return a no-op.
+Prefer a concrete intent. Return {"unresolved":true} only when none of the shapes fit. Do not return a no-op.
+"2 red widgets were added" is add-item. item.value is the JSON number 2, item.name is "red widgets", item.unit is the unit when one is stated.
+A quantity written with a currency sign is still a number in item.value. Put the sign's unit in item.unit.
+"the page is reloaded" is reload.
+"Save is clicked" is click with target.name "Save".
+"the text \\"Saved\\" is visible" on Then is text-visible with expected "Saved".
+"the list shows 0 rows" on Then is row-count with expected 0 and target.purpose "list".
 Shapes:
-{"intent":"add-item","item":{"name":"widget","value":2,"unit":"item"},"fields":{"value":{"purpose":"value-field"},"name":{"purpose":"name-field"}},"target":{"purpose":"submit-add"}}
+{"intent":"add-item","item":{"name":"red widgets","value":2,"unit":"item"},"fields":{"value":{"purpose":"value-field"},"name":{"purpose":"name-field"}},"target":{"purpose":"submit-add"}}
 {"intent":"click","target":{"name":"Save"}}
 {"intent":"fill","value":"widget","target":{"purpose":"name-field"}}
 {"intent":"reload"}
@@ -82,7 +88,7 @@ Shapes:
 {"intent":"number-equals","expected":2,"target":{"purpose":"total"}}
 {"intent":"row-count","expected":0,"target":{"purpose":"list"}}
 {"intent":"row-contains","expected":"widget","target":{"purpose":"list"}}
-JSON only.`;
+JSON only. One object for this clause.`;
 
 export interface ChatModelOptions {
   apiKey: string;
@@ -189,18 +195,22 @@ export function fitsClause(clause: ClauseName, intent: StepIntent): boolean {
 }
 
 export function asStep(value: unknown, clause: ClauseName): StructuredStep | null {
-  if (!value || typeof value !== "object") return null;
-  const record = value as Record<string, unknown>;
-  if (record.unresolved === true) return { clause, intent: "noop", unresolved: true };
-  const intent = record.intent;
-  if (typeof intent !== "string" || !isIntent(intent) || !fitsClause(clause, intent)) return null;
+  const unwrapped = unwrapStep(value);
+  if (!unwrapped || typeof unwrapped !== "object") return null;
+  const record = unwrapped as Record<string, unknown>;
+  const intent = typeof record.intent === "string" ? record.intent.toLowerCase() : "";
+  if (!isIntent(intent) || !fitsClause(clause, intent)) {
+    if (record.unresolved === true) return { clause, intent: "noop", unresolved: true };
+    return null;
+  }
   const step: StructuredStep = { clause, intent };
   if (intent === "reload") return step;
   if (intent === "add-item") {
     const item = record.item as Record<string, unknown> | undefined;
-    if (!item || typeof item.value !== "number" || !Number.isFinite(item.value)) return null;
+    const amount = asNumber(item?.value);
+    if (!item || amount === undefined) return null;
     step.item = {
-      value: item.value,
+      value: amount,
       ...(typeof item.name === "string" ? { name: item.name } : {}),
       ...(typeof item.unit === "string" ? { unit: item.unit } : {}),
     };
@@ -227,8 +237,9 @@ export function asStep(value: unknown, clause: ClauseName): StructuredStep | nul
     return step;
   }
   if (intent === "number-equals" || intent === "row-count") {
-    if (typeof record.expected !== "number" || !Number.isFinite(record.expected)) return null;
-    step.expected = record.expected;
+    const expected = asNumber(record.expected);
+    if (expected === undefined) return null;
+    step.expected = expected;
     step.target = readTarget(record.target);
     return step;
   }
@@ -264,6 +275,24 @@ function userPrompt(req: ModelRequest): string {
     return `Purpose: ${req.purpose ?? ""}\nPick the one control that serves this purpose. Reply {"index": <number>} or {"unresolved": true}.\n${lines.join("\n")}`;
   }
   return `Clause: ${req.clause ?? ""}\nText: ${req.text ?? ""}`;
+}
+
+function unwrapStep(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (typeof record.intent === "string" || record.unresolved === true) return value;
+  for (const key of ["step", "result", "action"]) {
+    const inner = record[key];
+    if (inner && typeof inner === "object" && !Array.isArray(inner)) return inner;
+  }
+  return value;
+}
+
+function asNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value !== "string" || !/\d/.test(value)) return undefined;
+  const parsed = Number(value.replace(/[^0-9.-]/g, ""));
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function readTarget(value: unknown): StructuredStep["target"] {

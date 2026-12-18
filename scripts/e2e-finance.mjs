@@ -24,9 +24,9 @@ try {
   const cacheDir = await mkdtemp(path.join(tmpdir(), "devdone-e2e-"));
   const cache = path.join(cacheDir, "cache.json");
   const cold = await devdone(cache, ".devdone/e2e-cold");
-  expect(cold, /Model calls: [1-9]/, "the real model was not called");
+  expectProven(cold, /Model calls: [1-9]\d*/, "the cold run did not call the model");
   const warm = await devdone(cache, ".devdone/e2e-cache");
-  expect(warm, /Model calls: 0/, "the second run still called the model");
+  expectProven(warm, /Model calls: 0\b/, "the cache run still called the model");
   console.log("Finance Tracker step 4 passed with the real model, then again from the cache.");
 } finally {
   preview.kill("SIGTERM");
@@ -53,12 +53,17 @@ function devdone(cache, out) {
   );
 }
 
-function expect(result, pattern, why) {
-  if (result.code !== 0 || !pattern.test(result.stdout)) {
-    console.error(result.stdout);
-    console.error(result.stderr);
+function expectProven(result, pattern, why) {
+  const output = `${result.stdout}\n${result.stderr}`;
+  if (result.code !== 0) {
+    console.error(output);
+    console.error(`step 4 was not proven (exit ${result.code}).`);
+    process.exit(result.code);
+  }
+  if (!pattern.test(output)) {
+    console.error(output);
     console.error(why);
-    process.exit(result.code || 1);
+    process.exit(1);
   }
 }
 

@@ -196,8 +196,10 @@ async function resolvePiece(
       budget.add(response.tokens);
       const step = asStep(response.json, clause);
       if (!step) {
-        modelFailed = "model returned a step that failed validation";
-      } else if (!step.unresolved) {
+        modelFailed = `model returned a step that failed validation: ${snippet(response.json)}`;
+      } else if (step.unresolved) {
+        modelFailed = "model left the step unresolved";
+      } else {
         state.allowModel = true;
         await executeStep(page, ctx, state, step);
         learned[pieceKey(clause, piece)] = step;
@@ -221,6 +223,11 @@ async function resolvePiece(
   if (rule.status === "fail") return { verdict: "fail", detail: rule.detail };
   if (modelFailed) return { verdict: "unmapped", detail: `model failure: ${modelFailed}` };
   return { verdict: "unmapped", detail: rule.detail };
+}
+
+function snippet(value: unknown): string {
+  const text = JSON.stringify(value) ?? "";
+  return text.length > 180 ? `${text.slice(0, 179)}…` : text;
 }
 
 function playableStep(value: unknown, clause: Clause): StructuredStep | undefined {
