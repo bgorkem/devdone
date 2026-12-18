@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { hasRule } from "../dist/mapper.js";
 import assert from "node:assert/strict";
 import { artifactMarkdown, artifactName, commentBody, criteriaMode, priorVersions } from "../.github/scripts/devdone-report.mjs";
 
@@ -51,6 +52,13 @@ test("runs share one artifact name and replay older reports only once", () => {
     ["DevDone fail 71b8969", "DevDone pass 41669a0"],
   );
   assert.deepEqual(priorVersions([...older, { name: "DevDone", commit_oid: "d8c2b47", body: "## DevDone proven" }]), []);
+});
+
+test("adding an expense is a Given or When action, not a Then proof", () => {
+  assert.equal(hasRule("given", "£20 Food was added"), true);
+  assert.equal(hasRule("when", "£20 Food is added"), true);
+  assert.equal(hasRule("then", "£20 Food is added"), false);
+  assert.equal(hasRule("given", "the list is empty"), true);
 });
 
 test("comment keeps the verdict and a stable marker", () => {
