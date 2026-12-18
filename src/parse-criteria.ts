@@ -28,7 +28,7 @@ export function parseCriteria(text: string): Criterion[] {
 
     const segments = splitClauses(cleaned);
     if (segments.length === 0) {
-      // Continuation such as "And the total reads £35.00".
+      // Continuation such as "And the total reads 35.00".
       const cont = /^(and|but)\b[:,]?\s*(.*)$/i.exec(cleaned);
       if (cont && current && lastClause && cont[2]) {
         current[lastClause].push(cont[2].trim());

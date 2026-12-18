@@ -19,6 +19,7 @@ export function formatComment(run: RunResult): string {
   lines.push(`## ${title}`);
   lines.push("");
   lines.push(`Checked ${run.results.length} acceptance criteri${run.results.length === 1 ? "on" : "a"} against ${run.url}.`);
+  if (run.modelCalls !== undefined) lines.push(`Model calls: ${run.modelCalls}.`);
   lines.push("");
   lines.push("| # | Criterion | Verdict |");
   lines.push("|---|---|---|");

@@ -1,6 +1,6 @@
 import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import type { Browser, BrowserContext, Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { installOverlay } from "./overlay.js";
 
 export interface ProofOptions {
@@ -13,15 +13,21 @@ export interface ProofOptions {
   viewport?: { width: number; height: number };
 }
 
+export interface CriterionPage {
+  page: Page;
+  /** Close this criterion's context. Video, when recorded, is saved beside the screenshots. */
+  close(): Promise<{ video?: string }>;
+}
+
 export interface ProofSession {
   browser: Browser;
-  context: BrowserContext;
-  page: Page;
   outDir: string;
+  /** A fresh browser context, so one scenario cannot leak storage into the next. */
+  openPage(): Promise<CriterionPage>;
   /** Screenshot the page; returns the file path. */
-  screenshot(name: string): Promise<string>;
-  /** Close everything; returns the saved video path when recording. */
-  close(): Promise<{ video?: string }>;
+  screenshot(page: Page, name: string): Promise<string>;
+  /** Close the browser after every criterion context has been closed. */
+  close(): Promise<void>;
 }
 
 /** Start a Chromium session for a proof run. */
@@ -31,38 +37,42 @@ export async function startProofSession(opts: ProofOptions): Promise<ProofSessio
   await rm(opts.outDir, { recursive: true, force: true });
   await mkdir(opts.outDir, { recursive: true });
   const browser = await chromium.launch({ headless: !opts.headed });
-  const context = await browser.newContext({
-    viewport: opts.viewport ?? { width: 1280, height: 800 },
-    ...(opts.video ? { recordVideo: { dir: path.join(opts.outDir, "video") } } : {}),
-  });
-  context.setDefaultTimeout(5000);
-  await installOverlay(context);
-  const page = await context.newPage();
   let shot = 0;
+  let videoN = 0;
 
   return {
     browser,
-    context,
-    page,
     outDir: opts.outDir,
-    async screenshot(name: string) {
+    async openPage() {
+      const context = await browser.newContext({
+        viewport: opts.viewport ?? { width: 1280, height: 800 },
+        ...(opts.video ? { recordVideo: { dir: path.join(opts.outDir, "video") } } : {}),
+      });
+      context.setDefaultTimeout(5000);
+      await installOverlay(context);
+      const page = await context.newPage();
+      return {
+        page,
+        async close() {
+          const video = page.video();
+          await context.close();
+          if (!video) return {};
+          videoN += 1;
+          const target = path.join(opts.outDir, videoN === 1 ? "run.webm" : `criterion-${videoN}.webm`);
+          await rename(await video.path(), target);
+          return { video: target };
+        },
+      };
+    },
+    async screenshot(page, name) {
       shot += 1;
       const file = path.join(opts.outDir, `${String(shot).padStart(2, "0")}-${slug(name)}.png`);
       await page.screenshot({ path: file, fullPage: true });
       return file;
     },
     async close() {
-      const video = page.video();
-      await context.close(); // finalises the video file
-      let videoPath: string | undefined;
-      if (video) {
-        const target = path.join(opts.outDir, "run.webm");
-        await rename(await video.path(), target);
-        videoPath = target;
-        await rm(path.join(opts.outDir, "video"), { recursive: true, force: true });
-      }
+      await rm(path.join(opts.outDir, "video"), { recursive: true, force: true });
       await browser.close();
-      return videoPath ? { video: videoPath } : {};
     },
   };
 }

@@ -65,10 +65,13 @@ export function artifactMarkdown(doc) {
     `## ${title}`,
     "",
     `Checked ${count} acceptance criteri${count === 1 ? "on" : "a"} against ${doc.url}.`,
+  ];
+  if (typeof doc.modelCalls === "number") lines.push(`Model calls: ${doc.modelCalls}.`);
+  lines.push(
     "",
     "| # | Criterion | Evidence | Verdict |",
     "|---|---|---|---|",
-  ];
+  );
   const attachments = [];
   for (const result of doc.results ?? []) {
     const shot = (result.screenshot ?? "").split(path.sep).join("/");

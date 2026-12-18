@@ -1,6 +1,18 @@
 import type { Criterion, CriterionResult } from "./types.js";
-import type { Locator, Page } from "playwright";
+import type { Page } from "playwright";
+import type { CacheFile } from "./cache.js";
+import type { Budget, ModelClient } from "./model.js";
 import { setOverlay } from "./overlay.js";
+import {
+  AssertionFailed,
+  button,
+  expectTextHidden,
+  expectTextVisible,
+  expectVisible,
+  field,
+  openApp,
+  reload,
+} from "./tools.js";
 
 /**
  * Turn one Given/When/Then criterion into browser actions and assertions,
@@ -11,9 +23,8 @@ import { setOverlay } from "./overlay.js";
  * reported as "unmapped", never as a pass, so DevDone only says "proven" when
  * every clause was actually checked.
  *
- * TODO(core): extend the rule table as the reference app stages need it
- * (lists, totals, filters, charts), or swap in an LLM mapper behind the same
- * StepMapper interface.
+ * The table stays generic. Phrases it does not recognise are unmapped.
+ * The agent in `agent.ts` tries a model first and falls back to this table.
  */
 export interface StepMapper {
   readonly name: string;
@@ -27,6 +38,16 @@ export interface RunContext {
   delayMs?: number;
   /** Show the criterion text in the step overlay. Default true. */
   overlay?: boolean;
+  /** Chat model. Absent means the rule table is the only mapper. */
+  model?: ModelClient;
+  /** Token budget shared across the run. */
+  budget?: Budget;
+  /** Control and scenario cache for this run. */
+  cache?: CacheFile;
+  /** Where to write the cache after a discovery. */
+  cachePath?: string;
+  /** App version included in the cache when the app exposes one. */
+  appVersion?: string | null;
 }
 
 type Clause = "given" | "when" | "then";
@@ -42,40 +63,6 @@ function clauseAccepts(ruleClause: RuleClause, clause: Clause): boolean {
   if (ruleClause === "any") return true;
   if (Array.isArray(ruleClause)) return ruleClause.includes(clause);
   return ruleClause === clause;
-}
-
-class AssertionFailed extends Error {}
-
-const TIMEOUT = 3000;
-
-/** A field found by its label, falling back to placeholder. */
-function field(page: Page, name: string): Locator {
-  const re = new RegExp("^\\s*" + escapeRe(name), "i");
-  return page.getByLabel(re).or(page.getByPlaceholder(re)).first();
-}
-
-function button(page: Page, name: string): Locator {
-  return page
-    .getByRole("button", { name, exact: true })
-    .or(page.locator(`input[type=submit][value="${name}"]`))
-    .first();
-}
-
-async function expectVisible(locator: Locator, what: string): Promise<void> {
-  try {
-    await locator.first().waitFor({ state: "visible", timeout: TIMEOUT });
-  } catch {
-    throw new AssertionFailed(`${what} is not visible`);
-  }
-}
-
-async function expectHidden(locator: Locator, what: string): Promise<void> {
-  const visible = await locator.first().isVisible().catch(() => false);
-  if (visible) throw new AssertionFailed(`${what} is visible but should not be`);
-}
-
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 const Q = '"([^"]+)"'; // a double-quoted name
@@ -94,23 +81,16 @@ const RULES: Rule[] = [
     clause: "any",
     pattern: /^(the )?page (is reloaded|reloads)$/i,
     async run(page) {
-      await page.reload({ waitUntil: "load" });
+      await reload(page);
     },
   },
 
-  // Before the generic "X is empty" field rule, which would treat "list" as a field name.
-  // Given only: Then "the list is empty" must stay unmapped until a real assertion exists.
-  {
-    clause: "given",
-    pattern: /^(?:the |an )?list is empty$|^an empty list$/i,
-    async run() {},
-  },
-
   // ---- filling fields ----
-  // Given the Name field is empty
+  // Given the Name field is empty. "list" is the collection, not a field label,
+  // so "the list is empty" stays unmapped for the agent.
   {
     clause: "given",
-    pattern: new RegExp(`^(?:the )?${NAME}(?: field)? is (?:left )?(?:empty|blank)$`, "i"),
+    pattern: new RegExp(`^(?:the )?(?!(?:the )?list\\b)${NAME}(?: field)? is (?:left )?(?:empty|blank)$`, "i"),
     async run(page, _ctx, m) {
       await field(page, m[1]!.trim()).fill("");
     },
@@ -147,29 +127,6 @@ const RULES: Rule[] = [
       await field(page, m[2]!.trim()).selectOption({ label: m[1]! });
     },
   },
-  {
-    // Given/When only. A Then phrase must not perform the add, or a failed
-    // action could still be "proved" by the mapper submitting the form itself.
-    clause: ["given", "when"],
-    pattern: /^£(\d+(?:\.\d{1,2})?) ([A-Za-z][A-Za-z ]*?) (?:is|was) added$/i,
-    async run(page, _ctx, m) {
-      await field(page, "Amount").fill(m[1]!);
-      await field(page, "Category").fill(m[2]!.trim());
-      const date = page.getByLabel(/^\s*date/i).first();
-      if ((await date.inputValue()) === "") await date.fill("2026-12-18");
-      await button(page, "Add expense").click();
-    },
-  },
-  {
-    clause: "then",
-    pattern: /^the list shows (\d+) rows?$/i,
-    async run(page, _ctx, m) {
-      const expected = Number(m[1]);
-      const count = await page.locator("table tbody tr").count();
-      if (count !== expected) throw new AssertionFailed(`the list shows ${count} rows, not ${expected}`);
-    },
-  },
-
   // ---- assertions ----
   {
     clause: "then",
@@ -215,14 +172,14 @@ const RULES: Rule[] = [
     clause: "then",
     pattern: new RegExp(`^(?:the )?(?:text )?${Q} is not (?:visible|shown|displayed)$`, "i"),
     async run(page, _ctx, m) {
-      await expectHidden(page.getByText(m[1]!, { exact: false }), `"${m[1]}"`);
+      await expectTextHidden(page, m[1]!);
     },
   },
   {
     clause: "then",
     pattern: new RegExp(`^(?:the )?(?:text )?${Q} is (?:visible|shown|displayed)$`, "i"),
     async run(page, _ctx, m) {
-      await expectVisible(page.getByText(m[1]!, { exact: false }), `"${m[1]}"`);
+      await expectTextVisible(page, m[1]!);
     },
   },
   {
@@ -277,7 +234,7 @@ interface ClauseOutcome {
   detail?: string;
 }
 
-async function runClause(page: Page, ctx: RunContext, clause: Clause, text: string): Promise<ClauseOutcome> {
+export async function runRulePiece(page: Page, ctx: RunContext, clause: Clause, text: string): Promise<ClauseOutcome> {
   const whole = RULES.find((r) => clauseAccepts(r.clause, clause) && r.pattern.test(text));
   const pieces = whole ? [text] : splitConjunctions(text);
   for (const piece of pieces) {
@@ -296,17 +253,17 @@ async function runClause(page: Page, ctx: RunContext, clause: Clause, text: stri
   return { status: "ok" };
 }
 
+export function beginCriterion(raw: string): void {
+  currentRaw = raw;
+}
+
 export const ruleMapper: StepMapper = {
   name: "rules",
   async run(page, ctx, criterion) {
-    currentRaw = criterion.raw;
+    beginCriterion(criterion.raw);
     const first: Clause = criterion.given.length ? "given" : criterion.when.length ? "when" : "then";
     if (showOverlay(ctx)) await setOverlay(page, shorten(criterion.raw), clauseName(first));
-    // Each criterion starts from a fresh load. Drop saved expenses so a
-    // previous criterion does not leak through localStorage.
-    await page.goto(ctx.url, { waitUntil: "load" });
-    await page.evaluate(() => localStorage.removeItem("devdone-finance-expenses"));
-    await page.reload({ waitUntil: "load" });
+    await openApp(page, ctx.url);
     if (showOverlay(ctx)) await setOverlay(page, shorten(criterion.raw), clauseName(first));
     if (criterion.then.length === 0) {
       return { criterion, verdict: "unmapped", detail: "criterion has no Then clause" };
@@ -318,7 +275,7 @@ export const ruleMapper: StepMapper = {
     ];
     for (const [clause, texts] of clauses) {
       for (const text of texts) {
-        const out = await runClause(page, ctx, clause, text);
+        const out = await runRulePiece(page, ctx, clause, text);
         if (out.status === "fail") return { criterion, verdict: "fail", detail: out.detail };
         if (out.status === "unmapped") return { criterion, verdict: "unmapped", detail: out.detail };
       }

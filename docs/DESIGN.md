@@ -1,6 +1,6 @@
 # DevDone architecture design
 
-**Status: design only.** Nothing in this document is implemented by this change. No mapper rules, no model client, and no workflow edits are included here. Bulent confirms each section before any build starts.
+**Status: implemented.** The three layers below are in the CLI and the GitHub Actions job. The decisions in section 6 are the ones this implementation uses. An MCP server is still not built; `src/tools.ts` is the in-process boundary.
 
 The branch `cursor/roadmap-readme-gaps-8ce8` is no longer on the remote. Its README and `docs/ROADMAP.md` landed on `main` in pull request #1 and have grown since. Those files stay the operator guide and the working plan. This file is the design spec, because the six sections below are too long to append in full. `README.md` and `docs/ROADMAP.md` point here.
 
@@ -137,15 +137,15 @@ A later phase can host those tools in an MCP server. This design does not build 
 7. **Cost per run.** A cache hit is near zero model cost. A cold issue 9 run is on the order of one parse call per step plus at most one disambiguation call per ambiguous control. The budget in section 2 caps a runaway page.
 8. **Issue 9, with no finance-specific names in the mapper.** Criteria: add £20 Food and £15 Transport, reload, both rows and total £35.00 still visible; add £20 Food, click Clear all, click Confirm clear, zero rows and total £0.00. The agent reads those sentences into add-item, reload, text or number assert, click, and row-count intents. Discovery finds the value field, the name field, the add control, the confirm control, the list, and the total from the live page. The CLI only fills, clicks, reloads, reads, and counts. The mapper contains no Amount, Category, Add expense, date constant, list shortcut, row-count phrase, or `devdone-finance-expenses` key. A new browser context per scenario keeps one scenario from leaking into the next. The reload stays inside the same context, so the saved rows are still there.
 
-## 6. Open questions
+## 6. Decisions
 
-**Design only.** Pending Bulent's confirmation. No defaults here are a licence to build.
+These were open in the design. The implementation uses the following:
 
-1. Which provider and model, and what is the environment variable name for the key?
-2. Is the cache committed, artifact-only, or committed after a human accepts it?
-3. What exactly enters the DOM-shape hash (roles and names only, or input types as well)?
-4. On an ambiguous match, is one model confirmation allowed, or is ambiguity always unmapped?
-5. Does the rule-table fallback remain at all once the agent exists, or only during the transition?
-6. What is the token budget per CI run, and is a cold run allowed on every pull request?
-7. Issue 9's wording stays as the test of "zero finance names in the mapper." Confirm that those two scenarios are the acceptance test for the first implementation.
-8. MCP stays a later phase. Confirm that the tool table in section 4 is the boundary to freeze now.
+1. The model API is OpenAI-compatible chat completions. `DEVDONE_MODEL_API_KEY` is the secret. `DEVDONE_MODEL_BASE_URL` defaults to `https://api.openai.com/v1`. `DEVDONE_MODEL` defaults to `gpt-4o-mini`. The key is never printed.
+2. The reference app cache is committed at `reference/finance-tracker/devdone-cache.json` so CI and a local run share it. A run also copies the cache into the proof folder. CI does not commit a new cache.
+3. The DOM-shape hash is the sorted roles, accessible names, input types, and tags of the controls on the page. Typed values are not included.
+4. One model call may confirm an ambiguous control. If that call cannot choose, the step is unmapped.
+5. The generic rule table remains the fallback when the model is absent, over budget, timed out, or returns a step that fails validation.
+6. `DEVDONE_MODEL_BUDGET_TOKENS` defaults to 8000. Past the budget, remaining clauses use the rule table. A cold run is allowed when the key is set. A cache hit does not call the model.
+7. Step 4 (`reference/finance-tracker/steps/step-4.md`, issue 9) is the acceptance run: add two rows, reload, see both rows and the total; add one row, clear all, confirm, see zero rows and a zero total. The CLI source has no finance-tracker field names.
+8. The MCP server stays a later phase. The tool list in section 4 is the boundary, implemented in-process by `src/tools.ts`.
