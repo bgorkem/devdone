@@ -20,15 +20,21 @@ export interface LocatedControl {
 }
 
 export function field(page: Page, name: string): Locator {
-  const re = new RegExp("^\\s*" + escapeRe(name), "i");
-  return page.getByLabel(re).or(page.getByPlaceholder(re)).first();
+  const re = new RegExp("^\\s*" + escapeRe(name) + "\\s*$", "i");
+  // Accessible name stays stable after a textarea fill. Label text does not:
+  // a wrapping label's text content includes the typed value.
+  const named = page.getByRole("textbox", { name: re })
+    .or(page.getByRole("combobox", { name: re }))
+    .or(page.getByRole("checkbox", { name: re }))
+    .or(page.getByRole("radio", { name: re }))
+    .or(page.getByRole("spinbutton", { name: re }))
+    .or(page.getByRole("searchbox", { name: re }))
+    .or(page.getByRole("slider", { name: re }));
+  return named.or(page.getByPlaceholder(re)).filter({visible:true});
 }
 
 export function button(page: Page, name: string): Locator {
-  return page
-    .getByRole("button", { name, exact: true })
-    .or(page.locator(`input[type=submit][value="${name}"]`))
-    .first();
+  return page.getByRole("button", { name, exact: true });
 }
 
 export function locate(page: Page, control: LocatedControl): Locator {
@@ -43,7 +49,7 @@ export function locate(page: Page, control: LocatedControl): Locator {
       : page.locator("table, [role='table'], [role='grid']").first();
   }
   const role = control.role === "combobox" || control.role === "button" || control.role === "textbox" ? control.role : "textbox";
-  return page.getByRole(role, { name: control.name, exact: true }).first();
+  return page.getByRole(role, { name: control.name, exact: true });
 }
 
 export async function fill(locator: Locator, value: string): Promise<void> {
@@ -54,18 +60,10 @@ export async function click(locator: Locator): Promise<void> {
   await locator.click();
 }
 
-export async function clickNamed(page: Page, name: string): Promise<void> {
-  const button = page.getByRole("button", { name, exact: true });
-  if (await button.count()) {
-    await button.first().click();
-    return;
-  }
-  const option = page.getByRole("option", { name, exact: true });
-  if (await option.count()) {
-    await option.first().click();
-    return;
-  }
-  await page.getByRole("link", { name, exact: true }).first().click();
+export function clickable(page: Page, name: string): Locator {
+  return button(page, name)
+    .or(page.getByRole("option", {name, exact:true}))
+    .or(page.getByRole("link", {name, exact:true}));
 }
 
 export async function read(page: Page, locator?: Locator): Promise<string> {

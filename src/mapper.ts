@@ -1,274 +1,75 @@
-import type { Criterion, CriterionResult } from "./types.js";
-import type { Page } from "playwright";
-import type { CacheFile } from "./cache.js";
-import type { Budget, ModelClient } from "./model.js";
-import { setOverlay } from "./overlay.js";
-import { checkCleared } from "./verify.js";
-import {
-  AssertionFailed,
-  button,
-  expectTextHidden,
-  expectTextVisible,
-  expectVisible,
-  field,
-  reload,
-  count,
-} from "./tools.js";
+import type { ClauseName } from "./model.js";
+import type { ControlRecord } from "./cache.js";
 
-/**
- * Generic phrase table. The agent calls `runRulePiece` when a model step is
- * missing or rejected. A phrase with no rule is unmapped, never a pass.
- */
-export interface StepMapper {
-  readonly name: string;
-  run(page: Page, ctx: RunContext, criterion: Criterion): Promise<CriterionResult>;
+export type Action =
+  | { kind: "reload" }
+  | { kind: "fill" | "select"; target: string | ControlRecord; value: string }
+  | { kind: "click"; target: string | ControlRecord };
+
+export type Check =
+  | { kind: "ready" | "form" | "cleared" }
+  | { kind: "field" | "button" | "heading" | "visible" | "hidden"; name: string }
+  | { kind: "region"; name: string; empty: boolean }
+  | { kind: "alert" | "status"; message?: string };
+
+export type Command = { check: Check } | { action: Action };
+
+/** Rules only compile data. They cannot see a page or perform side effects. */
+export function mapRule(clause: ClauseName, text: string): Command | undefined {
+  if (clause !== "then") {
+    if (/^(the )?(app|page) (is |are )?(opened|shown|loaded|open)$|^(the )?page loads$/i.test(text)) {
+      return { check: { kind: "ready" } };
+    }
+    if (/^(the )?page (is reloaded|reloads)$/i.test(text)) return { action: { kind: "reload" } };
+  }
+  if (clause !== "when" && /^(the )?form (is )?(opened|shown|loaded|open|visible)$/i.test(text)) {
+    return { check: { kind: "form" } };
+  }
+  if (clause === "given") {
+    const empty = /^(?:the )?(?!(?:the )?list\b)([^"]+?)(?: field)? is (?:left )?(?:empty|blank)$/i.exec(text);
+    if (empty) return { action: { kind: "fill", target: empty[1]!.trim(), value: "" } };
+    const input = /^(?:the )?([^"]+?) (?:is|field is|=) "([^"]*)"$/i.exec(text);
+    if (input) return { action: { kind: "fill", target: input[1]!.trim(), value: input[2]! } };
+  }
+  if (clause === "when") {
+    const input = /^(?:I |the user )?(?:enter|type|fill in)s? "([^"]*)" (?:in|into) (?:the )?([^"]+?)(?: field)?$/i.exec(text);
+    if (input) return { action: { kind: "fill", target: input[2]!.trim(), value: input[1]! } };
+    const click = /^"([^"]+)" (?:is clicked|is pressed)$|^(?:I |the user )?click(?:s)? (?:on )?"([^"]+)"(?: button)?$/i.exec(text);
+    if (click) return { action: { kind: "click", target: (click[1] ?? click[2])! } };
+    const select = /^(?:I |the user )?select(?:s)? "([^"]+)" (?:in|from|for) (?:the )?([^"]+?)(?: filter| dropdown| field)?$/i.exec(text);
+    if (select) return { action: { kind: "select", target: select[2]!.trim(), value: select[1]! } };
+  }
+  if (clause !== "then") return;
+  const heading = /^(?:the )?(?:heading|title) "([^"]+)" is (?:visible|shown|displayed)$/i.exec(text);
+  if (heading) return { check: { kind: "heading", name: heading[1]! } };
+  const field = /^(?:(?:it|the form|the page) has )?(?:a |an )?(?:field|input)(?: labelled| labeled| called| named)? "([^"]+)"$/i.exec(text);
+  if (field) return { check: { kind: "field", name: field[1]! } };
+  const button = /^(?:(?:it|the form|the page) has )?(?:a |an |the )?"([^"]+)" button(?: is (?:visible|shown))?$/i.exec(text);
+  if (button) return { check: { kind: "button", name: button[1]! } };
+  const alert = /^(?:an? )?error(?: message)?(?: "([^"]+)")? is (?:shown|displayed|visible)$/i.exec(text);
+  if (alert) return { check: { kind: "alert", message: alert[1] } };
+  const status = /^(?:a |the )?confirmation(?: message)?(?: "([^"]+)")? (?:appears|is shown|is displayed|is visible)$/i.exec(text);
+  if (status) return { check: { kind: "status", message: status[1] } };
+  const visible = /^(?:the )?(?:text )?"([^"]+)" is (not )?(?:visible|shown|displayed)$/i.exec(text);
+  if (visible) return { check: { kind: visible[2] ? "hidden" : "visible", name: visible[1]! } };
+  const region = /^(?:an? )?(empty )?(?:area|section|region|panel) labelled "([^"]+)" is (?:visible|shown)$/i.exec(text);
+  if (region) return { check: { kind: "region", name: region[2]!, empty: !!region[1] } };
+  if (/^(?:the )?form (?:is cleared|clears|is reset)$/i.test(text)) return { check: { kind: "cleared" } };
 }
 
-export interface RunContext {
-  /** The app URL, used to (re)open the page. */
-  url: string;
-  /** Pause in milliseconds after each step, so headed and recorded runs are watchable. Default 0. */
-  delayMs?: number;
-  /** Show the criterion text in the step overlay. Default true. */
-  overlay?: boolean;
-  /** Chat model. Absent means the rule table is the only mapper. */
-  model?: ModelClient;
-  /** Token budget shared across the run. */
-  budget?: Budget;
-  /** Control and scenario cache for this run. */
-  cache?: CacheFile;
-  /** Where to write the cache after a discovery. */
-  cachePath?: string;
-  /** App version included in the cache when the app exposes one. */
-  appVersion?: string | null;
-}
-
-type Clause = "given" | "when" | "then";
-type RuleClause = Clause | "any" | readonly Clause[];
-
-interface Rule {
-  clause: RuleClause;
-  pattern: RegExp;
-  run(page: Page, ctx: RunContext, m: RegExpMatchArray): Promise<void>;
-}
-
-function clauseAccepts(ruleClause: RuleClause, clause: Clause): boolean {
-  if (ruleClause === "any") return true;
-  if (Array.isArray(ruleClause)) return ruleClause.includes(clause);
-  return ruleClause === clause;
-}
-
-const Q = '"([^"]+)"'; // a double-quoted name
-const NAME = '([^"]+?)'; // a field name: no quotes, so "and" joins are not swallowed
-
-const RULES: Rule[] = [
-  // ---- setup / no-ops ----
-  {
-    clause: ["given", "when"],
-    pattern: /^(the )?(app|page) (is |are )?(opened|shown|loaded|open)$|^(the )?page loads$/i,
-    async run() {},
-  },
-  {
-    clause: ["given", "then"],
-    pattern: /^(the )?form (is )?(opened|shown|loaded|open|visible)$/i,
-    async run(page) {
-      await expectVisible(page.locator("form:visible"), "one visible form");
-    },
-  },
-
-  // ---- navigation ----
-  {
-    clause: ["given", "when"],
-    pattern: /^(the )?page (is reloaded|reloads)$/i,
-    async run(page) {
-      await reload(page);
-    },
-  },
-
-  // ---- filling fields ----
-  // Given the Name field is empty. "list" is the collection, not a field label,
-  // so "the list is empty" stays unmapped for the agent.
-  {
-    clause: "given",
-    pattern: new RegExp(`^(?:the )?(?!(?:the )?list\\b)${NAME}(?: field)? is (?:left )?(?:empty|blank)$`, "i"),
-    async run(page, _ctx, m) {
-      await field(page, m[1]!.trim()).fill("");
-    },
-  },
-  // Given the name is "Bulent"
-  {
-    clause: "given",
-    pattern: new RegExp(`^(?:the )?${NAME} (?:is|field is|=) ${Q}$`, "i"),
-    async run(page, _ctx, m) {
-      await field(page, m[1]!.trim()).fill(m[2]!);
-    },
-  },
-  // When I enter "Bulent" in the Name field
-  {
-    clause: "when",
-    pattern: new RegExp(`^(?:I |the user )?(?:enter|type|fill in)s? ${Q} (?:in|into) (?:the )?${NAME}(?: field)?$`, "i"),
-    async run(page, _ctx, m) {
-      await field(page, m[2]!.trim()).fill(m[1]!);
-    },
-  },
-
-  // ---- clicking / selecting ----
-  {
-    clause: "when",
-    pattern: new RegExp(`^${Q} (?:is clicked|is pressed)$|^(?:I |the user )?click(?:s)? (?:on )?${Q}(?: button)?$`, "i"),
-    async run(page, _ctx, m) {
-      await button(page, (m[1] ?? m[2])!).click();
-    },
-  },
-  {
-    clause: "when",
-    pattern: new RegExp(`^(?:I |the user )?select(?:s)? ${Q} (?:in|from|for) (?:the )?${NAME}(?: filter| dropdown| field)?$`, "i"),
-    async run(page, _ctx, m) {
-      await field(page, m[2]!.trim()).selectOption({ label: m[1]! });
-    },
-  },
-  // ---- assertions ----
-  {
-    clause: "then",
-    pattern: new RegExp(`^(?:the )?(?:heading|title) ${Q} is (?:visible|shown|displayed)$`, "i"),
-    async run(page, _ctx, m) {
-      await expectVisible(page.getByRole("heading", { name: m[1]!, exact: true }), `heading "${m[1]}"`);
-    },
-  },
-  {
-    clause: "then",
-    pattern: /^(?:(?:it|the form|the page) has )?(?:a |an )?(?:field|input)(?: labelled| labeled| called| named)? "([^"]+)"$/i,
-    async run(page, _ctx, m) {
-      await expectVisible(field(page, m[1]!), `field "${m[1]}"`);
-    },
-  },
-  {
-    clause: "then",
-    pattern: new RegExp(
-      `^(?:(?:it|the form|the page) has )?(?:a |an |the )?${Q} button(?: is (?:visible|shown))?$`,
-      "i",
-    ),
-    async run(page, _ctx, m) {
-      await expectVisible(button(page, m[1]!), `button "${m[1]}"`);
-    },
-  },
-  {
-    clause: "then",
-    pattern: /^(?:an? )?error(?: message)?(?: "([^"]+)")? is (?:shown|displayed|visible)$/i,
-    async run(page, _ctx, m) {
-      const alert = page.getByRole("alert").or(page.locator(".error"));
-      await expectVisible(m[1] ? alert.filter({ hasText: m[1] }) : alert, m[1] ? `error "${m[1]}"` : "an error");
-    },
-  },
-  {
-    clause: "then",
-    pattern: /^(?:a |the )?confirmation(?: message)?(?: "([^"]+)")? (?:appears|is shown|is displayed|is visible)$/i,
-    async run(page, _ctx, m) {
-      const status = page.getByRole("status").or(page.locator(".confirmation"));
-      await expectVisible(m[1] ? status.filter({ hasText: m[1] }) : status, m[1] ? `confirmation "${m[1]}"` : "a confirmation");
-    },
-  },
-  {
-    clause: "then",
-    pattern: new RegExp(`^(?:the )?(?:text )?${Q} is not (?:visible|shown|displayed)$`, "i"),
-    async run(page, _ctx, m) {
-      await expectTextHidden(page, m[1]!);
-    },
-  },
-  {
-    clause: "then",
-    pattern: new RegExp(`^(?:the )?(?:text )?${Q} is (?:visible|shown|displayed)$`, "i"),
-    async run(page, _ctx, m) {
-      await expectTextVisible(page, m[1]!);
-    },
-  },
-  {
-    clause: "then",
-    pattern: /^(?:an? )?(?:empty )?(?:area|section|region|panel) labelled "([^"]+)" is (?:visible|shown)$/i,
-    async run(page, _ctx, m) {
-      const region = page.getByRole("region", { name: m[1]!, exact: true });
-      await expectVisible(region, `area labelled "${m[1]}"`);
-      if (/\bempty\b/i.test(m[0].split('"')[0]!)) {
-        const list = region.getByRole("table").or(region.getByRole("list")).or(region.getByRole("grid"));
-        if (await count(list)) throw new AssertionFailed("area has visible rows");
-      }
-    },
-  },
-  {
-    clause: "then",
-    pattern: /^(?:the )?form (?:is cleared|clears|is reset)$/i,
-    async run(page) {
-      await checkCleared(page.locator("form:visible"));
-    },
-  },
-];
-
-/** True when a rule would run this phrase for this clause. */
-export function hasRule(clause: Clause, text: string): boolean {
-  const whole = RULES.find((r) => clauseAccepts(r.clause, clause) && r.pattern.test(text));
-  if (whole) return true;
+export function hasRule(clause: ClauseName, text: string) {
   const pieces = splitConjunctions(text);
-  return pieces.length > 0 && pieces.every((piece) => RULES.some((r) => clauseAccepts(r.clause, clause) && r.pattern.test(piece)));
+  return !!mapRule(clause, text) || (pieces.length > 0 && pieces.every(p => !!mapRule(clause, p)));
 }
 
-/** Split "A and B" / "A, and B" / "A, B" into parts, keeping quoted text intact. */
 export function splitConjunctions(text: string): string[] {
   const parts: string[] = [];
   let buf = "";
-  const tokens = text.split(/(\s*,?\s+and\s+|,\s+)/i);
-  for (const t of tokens) {
-    const quoted = (buf.match(/"/g) ?? []).length;
-    if (/^(\s*,?\s+and\s+|,\s+)$/i.test(t) && quoted % 2 === 0) {
+  for (const token of text.split(/(\s*,?\s+and\s+|,\s+)/i)) {
+    if (/^(\s*,?\s+and\s+|,\s+)$/i.test(token) && buf.split('"').length % 2 === 1) {
       parts.push(buf.trim());
       buf = "";
-      continue;
-    }
-    buf += t;
+    } else buf += token;
   }
-  if (buf.trim()) parts.push(buf.trim());
-  return parts.filter(Boolean);
-}
-
-interface ClauseOutcome {
-  status: "ok" | "fail" | "unmapped";
-  detail?: string;
-}
-
-export async function runRulePiece(page: Page, ctx: RunContext, clause: Clause, text: string): Promise<ClauseOutcome> {
-  const whole = RULES.find((r) => clauseAccepts(r.clause, clause) && r.pattern.test(text));
-  const pieces = whole ? [text] : splitConjunctions(text);
-  for (const piece of pieces) {
-    const rule = RULES.find((r) => clauseAccepts(r.clause, clause) && r.pattern.test(piece));
-    if (!rule) return { status: "unmapped", detail: `no rule for ${clause} "${piece}"` };
-    if (showOverlay(ctx)) await setOverlay(page, shorten(currentRaw), clauseName(clause));
-    try {
-      await rule.run(page, ctx, piece.match(rule.pattern)!);
-      if (ctx.delayMs) await page.waitForTimeout(ctx.delayMs);
-    } catch (err) {
-      if (err instanceof AssertionFailed) return { status: "fail", detail: err.message };
-      const msg = (err as Error).message.split("\n")[0] ?? "error";
-      return { status: "fail", detail: `${clause} "${piece}" could not run: ${msg}` };
-    }
-  }
-  return { status: "ok" };
-}
-
-export function beginCriterion(raw: string): void {
-  currentRaw = raw;
-}
-
-let currentRaw = "";
-
-function showOverlay(ctx: RunContext): boolean {
-  return ctx.overlay !== false;
-}
-
-function clauseName(clause: Clause): string {
-  return clause[0]!.toUpperCase() + clause.slice(1);
-}
-
-/** Shorten the criterion text for the overlay, ending with an ellipsis if too long. */
-function shorten(text: string, max = 90): string {
-  const t = text.replace(/\s+/g, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+  return [...parts, buf.trim()].filter(Boolean);
 }

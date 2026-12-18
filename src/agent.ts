@@ -9,34 +9,35 @@ import {
   type CacheFile,
   type ControlRecord,
 } from "./cache.js";
-import { chooseControl, listControls, rankCandidates, domHash, type ControlCandidate, type DiscoverHint } from "./discover.js";
-import {
-  beginCriterion,
-  runRulePiece,
-  type RunContext,
-  type StepMapper,
-} from "./mapper.js";
+import { chooseControl, rankCandidates, type ControlCandidate, type DiscoverHint } from "./discover.js";
+import { mapRule } from "./mapper.js";
 import { asStep, Budget, chosenIndex, ModelFailure, type ModelClient, type StructuredStep } from "./model.js";
-import { setOverlay } from "./overlay.js";
-import {
-  AssertionFailed,
-  click,
-  clickNamed,
-  fill,
-  locate,
-  openApp,
-  reload,
-} from "./tools.js";
-import { verifySource } from "./verify.js";
-import type { CriterionResult, StepResult } from "./types.js";
+import { AssertionFailed } from "./tools.js";
+import { browserSession, DiscoveryGap, type BrowserSession } from "./browser.js";
+import type { Criterion, CriterionResult, StepResult } from "./types.js";
 
 type Clause = "given" | "when" | "then";
 
-class DiscoveryGap extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "DiscoveryGap";
+export interface RunContext {
+  url: string;
+  delayMs?: number;
+  overlay?: boolean;
+  model?: ModelClient;
+  budget?: Budget;
+  cache?: CacheFile;
+  cachePath?: string;
+  appVersion?: string | null;
+}
+
+async function runRulePiece(session: BrowserSession, clause: Clause, text: string) {
+  const command = mapRule(clause, text);
+  if (!command) return {status:"unmapped", detail:`no rule for ${clause} "${text}"`} as const;
+  if ("check" in command) await session.verify(command.check);
+  else {
+    if (clause === "then") throw new DiscoveryGap("cannot perform an action during verification");
+    await session.perform(command.action);
   }
+  return {status:"ok"} as const;
 }
 
 interface RunState {
@@ -58,14 +59,13 @@ interface RunState {
  * rule table runs. A miss there is unmapped, and a model outage is labelled as
  * a model failure rather than a failed assertion.
  */
-export const agentMapper: StepMapper = {
+export const agentMapper = {
   name: "agent",
-  async run(page, ctx, criterion) {
-    beginCriterion(criterion.raw);
+  async run(target: Page, ctx: RunContext, criterion: Criterion): Promise<CriterionResult> {
+    const page = browserSession(target);
     const first: Clause = criterion.given.length ? "given" : criterion.when.length ? "when" : "then";
-    if (ctx.overlay !== false) await setOverlay(page, shorten(criterion.raw), clauseName(first));
-    await openApp(page, ctx.url);
-    if (ctx.overlay !== false) await setOverlay(page, shorten(criterion.raw), clauseName(first));
+    await page.open(ctx.url);
+    if (ctx.overlay !== false) await page.overlay(shorten(criterion.raw), clauseName(first));
     const steps: StepResult[] = criterion.steps.map(s => ({...s, status:"blocked"}));
     const unsupported = steps.filter(s => s.clause === "unsupported");
     if (unsupported.length || steps.at(-1)?.clause !== "then") {
@@ -79,7 +79,7 @@ export const agentMapper: StepMapper = {
     const cache = ctx.cache ?? emptyCache();
     ctx.cache = cache;
     if (!cache.scenarios) cache.scenarios = {};
-    const hash = await domHash(page);
+    const hash = await page.hash();
     const priorPurposes = new Set<string>();
     const current = cache.entries.filter((item) => item.domHash === hash);
     const dropped = cache.entries.length - current.length;
@@ -115,11 +115,11 @@ export const agentMapper: StepMapper = {
       const {clause, text: piece} = step;
       if (clause === "unsupported") throw new Error("unsupported instruction escaped preflight");
       try {
-        if (ctx.overlay !== false) await setOverlay(page, shorten(piece), clauseName(clause));
+        if (ctx.overlay !== false) await page.overlay(shorten(piece), clauseName(clause));
         const cached = playableStep(scenario?.pieces[pieceKey(clause, piece)], clause);
         if (clause === "then" || (scenarioHit && !cached)) {
-          const result = (clause === "then" ? await verifySource(page, piece) : undefined)
-            ?? await runRulePiece(page, ctx, clause, piece);
+          const result = (clause === "then" ? await page.verifySource(piece) : undefined)
+            ?? await runRulePiece(page, clause, piece);
           step.status = result.status === "ok" ? "pass" : result.status;
           step.detail = result.detail;
         } else if (cached) {
@@ -143,7 +143,7 @@ export const agentMapper: StepMapper = {
         if (state.dirty && ctx.cachePath) await saveCache(ctx.cachePath, cache);
         return {criterion, steps, verdict:step.status, detail:step.detail, modelCalls:state.modelCalls};
       }
-      if (ctx.delayMs) await page.waitForTimeout(ctx.delayMs);
+      if (ctx.delayMs) await page.delay(ctx.delayMs);
     }
 
     if (!scenarioHit) {
@@ -163,7 +163,7 @@ export const agentMapper: StepMapper = {
 };
 
 async function resolvePiece(
-  page: Page,
+  page: BrowserSession,
   ctx: RunContext,
   state: RunState,
   budget: Budget,
@@ -190,7 +190,9 @@ async function resolvePiece(
       }
     } catch (err) {
       if (err instanceof AssertionFailed) return { verdict: "fail", detail: err.message };
-      if (err instanceof DiscoveryGap || err instanceof ModelFailure) {
+      // Once execution starts, never fall back to a second action on a changed page.
+      if (err instanceof DiscoveryGap) return { verdict: "unmapped", detail: err.message };
+      if (err instanceof ModelFailure) {
         modelFailed = err.message;
       } else {
         const message = err instanceof Error ? err.message.split("\n")[0] : "error";
@@ -201,9 +203,8 @@ async function resolvePiece(
     modelFailed = "model token budget exhausted";
   }
 
-  const rule = await runRulePiece(page, ctx, clause, piece);
+  const rule = await runRulePiece(page, clause, piece);
   if (rule.status === "ok") return {};
-  if (rule.status === "fail") return { verdict: "fail", detail: rule.detail };
   if (modelFailed) return { verdict: "unmapped", detail: `model failure: ${modelFailed}` };
   return { verdict: "unmapped", detail: rule.detail };
 }
@@ -220,55 +221,55 @@ function playableStep(value: unknown, clause: Clause): StructuredStep | undefine
   return step;
 }
 
-async function executeStep(page: Page, ctx: RunContext, state: RunState, step: StructuredStep): Promise<void> {
+async function executeStep(page: BrowserSession, ctx: RunContext, state: RunState, step: StructuredStep): Promise<void> {
   if (step.unresolved || step.intent === "noop") {
     throw new DiscoveryGap(`refusing ${step.intent} on ${step.clause}`);
   }
   if (step.intent === "reload") {
-    await reload(page);
+    await page.perform({kind:"reload"});
     return;
   }
   if (step.intent === "click") {
     if (step.target?.name) {
-      await clickNamed(page, step.target.name);
+      await page.perform({kind:"click", target:step.target.name});
       return;
     }
     const control = await resolveControl(page, ctx, state, step.target?.purpose ?? "click-target", "button");
-    await click(locate(page, control));
+    await page.perform({kind:"click", target:control});
     return;
   }
   if (step.intent === "fill") {
-    const control = await resolveControl(page, ctx, state, step.target?.purpose ?? step.target?.name ?? "field", "text");
-    await fill(locate(page, control), step.value ?? "");
+    const control = step.target?.name ?? await resolveControl(page, ctx, state, step.target?.purpose ?? "field", "text");
+    await page.perform({kind:"fill", target:control, value:step.value ?? ""});
     return;
   }
   if (step.intent === "add-item") {
     const value = step.item?.value;
     if (typeof value !== "number") throw new DiscoveryGap("add-item needs a numeric value");
     const valueControl = await resolveControl(page, ctx, state, step.fields?.value?.purpose ?? "value-field", "numeric");
-    await fill(locate(page, valueControl), String(value));
+    await page.perform({kind:"fill", target:valueControl, value:String(value)});
     if (step.item?.name) {
       const nameControl = await resolveControl(page, ctx, state, step.fields?.name?.purpose ?? "name-field", "text");
-      await fill(locate(page, nameControl), step.item.name);
+      await page.perform({kind:"fill", target:nameControl, value:step.item.name});
     }
     const submit = await resolveControl(page, ctx, state, step.target?.purpose ?? "submit-add", "submit");
-    await click(locate(page, submit));
+    await page.perform({kind:"click", target:submit});
     return;
   }
   throw new DiscoveryGap(`not an action: ${step.intent}`);
 }
 
 async function resolveControl(
-  page: Page,
+  page: BrowserSession,
   ctx: RunContext,
   state: RunState,
   purpose: string,
   hint: DiscoverHint,
 ): Promise<ControlRecord> {
   const cached = state.entry.controls.find((control) => control.purpose === purpose);
-  if (cached && (await locate(page, cached).count().catch(() => 0)) > 0) return cached;
+  if (cached && await page.bound(cached)) return cached;
 
-  const candidates = await listControls(page);
+  const candidates = await page.observe();
   let chosen = chooseControl(candidates, purpose, hint);
   if (chosen === "ambiguous" && state.allowModel && ctx.model && ctx.budget?.canSpend()) {
     const ranked = rankCandidates(candidates, purpose, hint).slice(0, 8);
