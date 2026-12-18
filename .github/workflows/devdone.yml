@@ -128,8 +128,39 @@ jobs:
             --repo "$REPO" \
             --name "$name" \
             --body-file .devdone/proof/artifact.md \
-            --commit "$HEAD_SHA" \
+            --commit '' \
             "${attach[@]}"
+
+      # A report tied only to an older commit drops out of the Artifacts tab,
+      # which lists the current head plus reports with no commit. Re-publish
+      # earlier not-proven reports without a commit so the failure stays listed
+      # beside the later pass.
+      - name: Keep earlier failing reports on the artifacts list
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          gh extension install github/gh-pr-artifact --force
+          gh api -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2026-03-10" \
+            "repos/$REPO/pulls/$PR/artifacts?commit_oid=all" > /tmp/devdone-artifacts.json
+          node --input-type=module << 'EOF'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const arts = JSON.parse(readFileSync("/tmp/devdone-artifacts.json", "utf8"));
+          const keep = (Array.isArray(arts) ? arts : []).filter(
+            (art) => art.commit_oid && String(art.body ?? "").startsWith("## DevDone not proven"),
+          );
+          keep.forEach((art, index) => {
+            writeFileSync(`/tmp/devdone-keep-${index}.md`, art.body);
+            writeFileSync(`/tmp/devdone-keep-${index}.name`, art.name);
+          });
+          writeFileSync("/tmp/devdone-keep-count", String(keep.length));
+          EOF
+          count=$(cat /tmp/devdone-keep-count)
+          echo "keeping $count failing report(s)"
+          i=0
+          while [ "$i" -lt "$count" ]; do
+            name=$(cat "/tmp/devdone-keep-$i.name")
+            gh pr-artifact publish "$PR_URL" --repo "$REPO" --name "$name" --body-file "/tmp/devdone-keep-$i.md" --commit ''
+            i=$((i + 1))
+          done
 
       - name: Update the pull request comment
         if: always() && hashFiles('.devdone/proof/comment.md') != '' && github.event.pull_request.head.repo.full_name == github.repository
