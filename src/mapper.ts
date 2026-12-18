@@ -30,11 +30,18 @@ export interface RunContext {
 }
 
 type Clause = "given" | "when" | "then";
+type RuleClause = Clause | "any" | readonly Clause[];
 
 interface Rule {
-  clause: Clause | "any";
+  clause: RuleClause;
   pattern: RegExp;
   run(page: Page, ctx: RunContext, m: RegExpMatchArray): Promise<void>;
+}
+
+function clauseAccepts(ruleClause: RuleClause, clause: Clause): boolean {
+  if (ruleClause === "any") return true;
+  if (Array.isArray(ruleClause)) return ruleClause.includes(clause);
+  return ruleClause === clause;
 }
 
 class AssertionFailed extends Error {}
@@ -92,8 +99,9 @@ const RULES: Rule[] = [
   },
 
   // Before the generic "X is empty" field rule, which would treat "list" as a field name.
+  // Given only: Then "the list is empty" must stay unmapped until a real assertion exists.
   {
-    clause: "any",
+    clause: "given",
     pattern: /^(?:the |an )?list is empty$|^an empty list$/i,
     async run() {},
   },
@@ -140,7 +148,9 @@ const RULES: Rule[] = [
     },
   },
   {
-    clause: "any",
+    // Given/When only. A Then phrase must not perform the add, or a failed
+    // action could still be "proved" by the mapper submitting the form itself.
+    clause: ["given", "when"],
     pattern: /^£(\d+(?:\.\d{1,2})?) ([A-Za-z][A-Za-z ]*?) (?:is|was) added$/i,
     async run(page, _ctx, m) {
       await field(page, "Amount").fill(m[1]!);
@@ -236,6 +246,14 @@ const RULES: Rule[] = [
   },
 ];
 
+/** True when a rule would run this phrase for this clause. */
+export function hasRule(clause: Clause, text: string): boolean {
+  const whole = RULES.find((r) => clauseAccepts(r.clause, clause) && r.pattern.test(text));
+  if (whole) return true;
+  const pieces = splitConjunctions(text);
+  return pieces.length > 0 && pieces.every((piece) => RULES.some((r) => clauseAccepts(r.clause, clause) && r.pattern.test(piece)));
+}
+
 /** Split "A and B" / "A, and B" / "A, B" into parts, keeping quoted text intact. */
 export function splitConjunctions(text: string): string[] {
   const parts: string[] = [];
@@ -260,10 +278,10 @@ interface ClauseOutcome {
 }
 
 async function runClause(page: Page, ctx: RunContext, clause: Clause, text: string): Promise<ClauseOutcome> {
-  const whole = RULES.find((r) => (r.clause === clause || r.clause === "any") && r.pattern.test(text));
+  const whole = RULES.find((r) => clauseAccepts(r.clause, clause) && r.pattern.test(text));
   const pieces = whole ? [text] : splitConjunctions(text);
   for (const piece of pieces) {
-    const rule = RULES.find((r) => (r.clause === clause || r.clause === "any") && r.pattern.test(piece));
+    const rule = RULES.find((r) => clauseAccepts(r.clause, clause) && r.pattern.test(piece));
     if (!rule) return { status: "unmapped", detail: `no rule for ${clause} "${piece}"` };
     if (showOverlay(ctx)) await setOverlay(page, shorten(currentRaw), clauseName(clause));
     try {
