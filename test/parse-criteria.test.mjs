@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { parseCriteria } from "../dist/parse-criteria.js";
-import { splitConjunctions } from "../dist/mapper.js";
+import { parseCriteria, splitConjunctions } from "../dist/parse-criteria.js";
 import { formatComment } from "../dist/report.js";
 import { commentOnPr } from "../dist/comment.js";
 import { overallVerdict } from "../dist/types.js";

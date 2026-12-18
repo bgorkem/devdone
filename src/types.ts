@@ -19,7 +19,7 @@ export interface Criterion {
   then: string[];
 }
 
-export type Verdict = "pass" | "fail" | "unmapped" | "error";
+type Verdict = "pass" | "fail" | "unmapped" | "error";
 export type StepResult = SourceStep & { status: Verdict | "blocked"; detail?: string };
 
 export interface CriterionResult {
@@ -42,7 +42,7 @@ export interface RunResult {
   video?: string;
   startedAt: string;
   finishedAt: string;
-  /** Model calls for the whole run. Zero on a full cache hit. */
+  /** Model calls for the whole run. */
   modelCalls?: number;
 }
 

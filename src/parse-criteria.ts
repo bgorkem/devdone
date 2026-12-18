@@ -1,5 +1,4 @@
 import type { Criterion, SourceStep } from "./types.js";
-import { splitConjunctions } from "./mapper.js";
 
 /**
  * Parse Given/When/Then acceptance criteria from issue (or markdown file) text.
@@ -35,9 +34,9 @@ export function parseCriteria(text: string): Criterion[] {
     if (lastLine !== line) current.raw += (current.raw ? "\n" : "") + raw;
     lastLine = line;
     if (clause !== "unsupported") current[clause].push(value);
-    const pieces = clause === "unsupported" ? [value] : splitConjunctions(value);
-    for (const piece of pieces.length ? pieces : [value]) {
-      current.steps.push({id: `${current.index}.${current.steps.length + 1}`, line, clause, text: piece});
+    const texts = clause === "unsupported" ? [value] : splitConjunctions(value);
+    for (const text of texts.length ? texts : [value]) {
+      current.steps.push({id: `${current.index}.${current.steps.length + 1}`, line, clause, text});
     }
   }
 
@@ -130,4 +129,17 @@ function splitClauses(line: string): { clause: Clause; text: string }[] {
     out.push({ clause: m[2]!.toLowerCase() as Clause, text });
   }
   return out;
+}
+
+/** Split a clause on "and" outside quotes so each step can be sent to the model. */
+export function splitConjunctions(text: string): string[] {
+  const parts: string[] = [];
+  let buf = "";
+  for (const token of text.split(/(\s*,?\s+and\s+|,\s+)/i)) {
+    if (/^(\s*,?\s+and\s+|,\s+)$/i.test(token) && buf.split('"').length % 2 === 1) {
+      parts.push(buf.trim());
+      buf = "";
+    } else buf += token;
+  }
+  return [...parts, buf.trim()].filter(Boolean);
 }

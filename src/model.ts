@@ -1,44 +1,31 @@
-export type ClauseName = "given" | "when" | "then";
+type ClauseName = "given" | "when" | "then";
 
-export type StepIntent =
-  | "add-item"
-  | "click"
-  | "fill"
-  | "reload"
-  | "text-visible"
-  | "number-equals"
-  | "row-count"
-  | "row-contains"
-  | "noop";
+type Op = "reload" | "click" | "fill" | "select" | "check";
+export type Expectation = "visible" | "hidden" | "text" | "value" | "count";
+
+/** The model names the element. The CLI does not infer it from the sentence. */
+export interface ElementTarget {
+  role?: string;
+  name?: string;
+  text?: string;
+}
 
 export interface StructuredStep {
   clause: ClauseName;
-  intent: StepIntent;
+  op?: Op;
   unresolved?: boolean;
-  item?: { name?: string; value?: number; unit?: string };
-  target?: { purpose?: string; name?: string };
-  fields?: { value?: { purpose: string }; name?: { purpose: string } };
+  target?: ElementTarget;
   value?: string;
+  expect?: Expectation;
   expected?: string | number;
 }
 
-export interface ModelCandidate {
-  index: number;
-  role: string;
-  name: string;
-  inputType: string;
-  tag: string;
-}
-
-export interface ModelRequest {
-  kind: "parse" | "disambiguate";
+interface ModelRequest {
   clause?: ClauseName;
   text?: string;
-  purpose?: string;
-  candidates?: ModelCandidate[];
 }
 
-export interface ModelResponse {
+interface ModelResponse {
   json: unknown;
   tokens: number;
 }
@@ -68,29 +55,25 @@ export class Budget {
   }
 }
 
-const SYSTEM = `You translate one acceptance-criteria clause into one JSON object.
-The application is unknown. Do not invent selectors or field labels.
-Given and When are actions only: add-item, click, fill, reload.
-Then is an assertion only: text-visible, number-equals, row-count, row-contains.
-Prefer a concrete intent. Return {"unresolved":true} only when none of the shapes fit. Do not return a no-op.
-"2 red widgets were added" is add-item. item.value is the JSON number 2, item.name is "red widgets", item.unit is the unit when one is stated. The CLI binds that request to the controls currently on the page.
-A quantity written with a currency sign is still a number in item.value. Put the sign's unit in item.unit.
-"the page is reloaded" is reload.
-"Save is clicked" is click with target.name "Save".
-"the text \\"Saved\\" is visible" on Then is text-visible with expected "Saved".
-"the list shows 0 rows" on Then is row-count with expected 0 and target.purpose "list".
+const SYSTEM = `You translate one acceptance-criteria clause into one JSON command.
+The application is unknown. Name the accessible element yourself. Do not invent CSS selectors.
+The CLI only reloads, clicks, fills, selects, or checks the element you name. It has no built-in phrases.
+Then is only {"op":"check"}. Given and When may reload, click, fill, select, or check.
+Return {"unresolved":true} when you cannot name the element.
 Shapes:
-{"intent":"add-item","item":{"name":"red widgets","value":2,"unit":"item"},"fields":{"value":{"purpose":"value-field"},"name":{"purpose":"name-field"}},"target":{"purpose":"submit-add"}}
-{"intent":"click","target":{"name":"Save"}}
-{"intent":"fill","value":"widget","target":{"purpose":"name-field"}}
-{"intent":"reload"}
-{"intent":"text-visible","expected":"Saved"}
-{"intent":"number-equals","expected":2,"target":{"purpose":"total"}}
-{"intent":"row-count","expected":0,"target":{"purpose":"list"}}
-{"intent":"row-contains","expected":"widget","target":{"purpose":"list"}}
+{"op":"reload"}
+{"op":"click","target":{"role":"button","name":"Save"}}
+{"op":"fill","target":{"role":"textbox","name":"Email"},"value":"ada@example.com"}
+{"op":"select","target":{"role":"combobox","name":"Size"},"value":"Large"}
+{"op":"check","target":{"role":"heading","name":"Welcome"},"expect":"visible"}
+{"op":"check","target":{"text":"Saved"},"expect":"visible"}
+{"op":"check","target":{"text":"Saved"},"expect":"hidden"}
+{"op":"check","target":{"role":"textbox","name":"Email"},"expect":"value","expected":"ada@example.com"}
+{"op":"check","target":{"role":"row","name":"Ada"},"expect":"text","expected":"Ada"}
+{"op":"check","target":{"role":"row"},"expect":"count","expected":0}
 JSON only. One object for this clause.`;
 
-export interface ChatModelOptions {
+interface ChatModelOptions {
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -184,78 +167,48 @@ export function budgetFromEnv(env: NodeJS.ProcessEnv = process.env): number {
   return n;
 }
 
-const ACTIONS: ReadonlySet<StepIntent> = new Set(["add-item", "click", "fill", "reload"]);
-const ASSERTIONS: ReadonlySet<StepIntent> = new Set(["text-visible", "number-equals", "row-count", "row-contains"]);
+const ACTIONS: ReadonlySet<Op> = new Set(["reload", "click", "fill", "select", "check"]);
 
-/** Actions belong on Given or When. Assertions belong on Then. A no-op is not proof. */
-export function fitsClause(clause: ClauseName, intent: StepIntent): boolean {
-  if (intent === "noop") return false;
-  if (clause === "then") return ASSERTIONS.has(intent);
-  return ACTIONS.has(intent);
+/** Then can only check the element the model named. It cannot change the page. */
+function fitsClause(clause: ClauseName, op: Op): boolean {
+  if (clause === "then") return op === "check";
+  return ACTIONS.has(op);
 }
 
 export function asStep(value: unknown, clause: ClauseName): StructuredStep | null {
   const unwrapped = unwrapStep(value);
   if (!unwrapped || typeof unwrapped !== "object") return null;
   const record = unwrapped as Record<string, unknown>;
-  const intent = typeof record.intent === "string" ? record.intent.toLowerCase() : "";
-  if (!isIntent(intent) || !fitsClause(clause, intent)) {
-    if (record.unresolved === true) return { clause, intent: "noop", unresolved: true };
-    return null;
-  }
-  const step: StructuredStep = { clause, intent };
-  if (intent === "reload") return step;
-  if (intent === "add-item") {
-    const item = record.item as Record<string, unknown> | undefined;
-    const amount = asNumber(item?.value);
-    if (!item || amount === undefined) return null;
-    step.item = {
-      value: amount,
-      ...(typeof item.name === "string" ? { name: item.name } : {}),
-      ...(typeof item.unit === "string" ? { unit: item.unit } : {}),
-    };
-    step.fields = readFields(record.fields);
-    step.target = readTarget(record.target);
-    return step;
-  }
-  if (intent === "click") {
-    step.target = readTarget(record.target);
-    if (!step.target?.name && !step.target?.purpose) return null;
-    return step;
-  }
-  if (intent === "fill") {
-    if (typeof record.value !== "string") return null;
+  if (record.unresolved === true && typeof record.op !== "string") return { clause, unresolved: true };
+  const op = typeof record.op === "string" ? record.op.toLowerCase() : "";
+  if (!isOp(op) || !fitsClause(clause, op)) return null;
+  const step: StructuredStep = { clause, op };
+  if (op === "reload") return step;
+  const target = readTarget(record.target);
+  if (!target) return null;
+  step.target = target;
+  if (op === "click") return target.role ? step : null;
+  if (op === "fill" || op === "select") {
+    if (!target.role || typeof record.value !== "string") return null;
     step.value = record.value;
-    step.target = readTarget(record.target);
-    if (!step.target?.purpose && !step.target?.name) return null;
     return step;
   }
-  if (intent === "text-visible" || intent === "row-contains") {
-    if (typeof record.expected !== "string") return null;
-    step.expected = record.expected;
-    step.target = readTarget(record.target);
-    return step;
-  }
-  if (intent === "number-equals" || intent === "row-count") {
+  const expect = typeof record.expect === "string" ? record.expect.toLowerCase() : "";
+  if (!isExpectation(expect)) return null;
+  step.expect = expect;
+  if (expect === "visible" || expect === "hidden") return step;
+  if (expect === "count") {
     const expected = asNumber(record.expected);
     if (expected === undefined) return null;
     step.expected = expected;
-    step.target = readTarget(record.target);
     return step;
   }
-  return null;
+  if (typeof record.expected !== "string") return null;
+  step.expected = record.expected;
+  return step;
 }
 
-export function chosenIndex(value: unknown, length: number): number | null {
-  if (!value || typeof value !== "object") return null;
-  const record = value as Record<string, unknown>;
-  if (record.unresolved === true) return null;
-  const index = record.index;
-  if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= length) return null;
-  return index;
-}
-
-export function parseModelContent(content: unknown): unknown {
+function parseModelContent(content: unknown): unknown {
   if (content && typeof content === "object") return content;
   if (typeof content !== "string") return null;
   const trimmed = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -267,20 +220,13 @@ export function parseModelContent(content: unknown): unknown {
 }
 
 function userPrompt(req: ModelRequest): string {
-  if (req.kind === "disambiguate") {
-    const lines = (req.candidates ?? []).map(
-      (candidate) =>
-        `${candidate.index}. role=${candidate.role} name=${JSON.stringify(candidate.name)} type=${candidate.inputType} tag=${candidate.tag}`,
-    );
-    return `Purpose: ${req.purpose ?? ""}\nPick the one control that serves this purpose. Reply {"index": <number>} or {"unresolved": true}.\n${lines.join("\n")}`;
-  }
   return `Clause: ${req.clause ?? ""}\nText: ${req.text ?? ""}`;
 }
 
 function unwrapStep(value: unknown): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
-  if (typeof record.intent === "string" || record.unresolved === true) return value;
+  if (typeof record.op === "string" || record.unresolved === true) return value;
   for (const key of ["step", "result", "action"]) {
     const inner = record[key];
     if (inner && typeof inner === "object" && !Array.isArray(inner)) return inner;
@@ -295,40 +241,22 @@ function asNumber(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function readTarget(value: unknown): StructuredStep["target"] {
+function readTarget(value: unknown): ElementTarget | undefined {
   if (!value || typeof value !== "object") return undefined;
   const record = value as Record<string, unknown>;
-  const target: NonNullable<StructuredStep["target"]> = {};
-  if (typeof record.purpose === "string") target.purpose = record.purpose;
+  const target: ElementTarget = {};
+  if (typeof record.role === "string" && record.role.trim()) target.role = record.role.trim();
   if (typeof record.name === "string") target.name = record.name;
-  return target.purpose || target.name ? target : undefined;
+  if (typeof record.text === "string" && record.text.trim()) target.text = record.text;
+  return target.role || target.text ? target : undefined;
 }
 
-function readFields(value: unknown): StructuredStep["fields"] {
-  if (!value || typeof value !== "object") return undefined;
-  const record = value as Record<string, unknown>;
-  const fields: NonNullable<StructuredStep["fields"]> = {};
-  for (const key of ["value", "name"] as const) {
-    const field = record[key];
-    if (field && typeof field === "object" && typeof (field as { purpose?: unknown }).purpose === "string") {
-      fields[key] = { purpose: (field as { purpose: string }).purpose };
-    }
-  }
-  return fields.value || fields.name ? fields : undefined;
+function isOp(value: string): value is Op {
+  return value === "reload" || value === "click" || value === "fill" || value === "select" || value === "check";
 }
 
-function isIntent(value: string): value is StepIntent {
-  return (
-    value === "add-item" ||
-    value === "click" ||
-    value === "fill" ||
-    value === "reload" ||
-    value === "text-visible" ||
-    value === "number-equals" ||
-    value === "row-count" ||
-    value === "row-contains" ||
-    value === "noop"
-  );
+function isExpectation(value: string): value is Expectation {
+  return value === "visible" || value === "hidden" || value === "text" || value === "value" || value === "count";
 }
 
 function scrub(message: string, secret: string): string {

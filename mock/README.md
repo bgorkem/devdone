@@ -8,9 +8,11 @@ During a run, the current Given, When, or Then clause appears in a dark label at
 - `criteria.md`: five Given/When/Then criteria that should all pass.
 - `criteria-failing.md`: three criteria, one of which deliberately expects the wrong heading, to show a failed check.
 
+Set `DEVDONE_MODEL_API_KEY` in the environment before `verify`. The model is required.
+
 ```bash
 npm run build
-node dist/cli.js parse --file mock/criteria.md
+export DEVDONE_MODEL_API_KEY=...
 node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
 node dist/cli.js verify --file mock/criteria-failing.md --url mock/index.html --out .devdone/mock-failing --video
 

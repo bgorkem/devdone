@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { criteriaKey, emptyCache, pieceKey } from "../../dist/cache.js";
 import { finance } from "./browser.mjs";
 
-test("rule, model and replay refuse ambiguous buttons without clicking either", async t => {
-  const {page, run} = await finance(t);
+const click = { op: "click", clause: "when", target: { role: "button", name: "Clear all" } };
+
+test("a model refuses two buttons with the same name", async t => {
+  const { page, run } = await finance(t);
   await page.addInitScript(() => {
     window.clicks = 0;
     document.addEventListener("click", () => window.clicks++);
@@ -15,43 +16,27 @@ test("rule, model and replay refuse ambiguous buttons without clicking either", 
     });
   });
   const text = 'When "Clear all" is clicked, then the total is 0.';
-  const click = {intent:"click", clause:"when", target:{name:"Clear all"}};
-  const cache = emptyCache();
-  cache.scenarios[criteriaKey(text)] = {pieces:{[pieceKey("when", '"Clear all" is clicked')]:click}};
-  const model = {async complete() { return {json:click, tokens:1}; }};
-  for (const options of [{}, {model}, {cache}]) {
-    const result = await run(text, options);
-    assert.equal(result.verdict, "unmapped", result.detail);
-    assert.equal(await page.evaluate(() => window.clicks), 0);
-  }
+  const model = { async complete() { return { json: click, tokens: 1 }; } };
+  const result = await run(text, { model });
+  assert.equal(result.verdict, "unmapped", result.detail);
+  assert.equal(await page.evaluate(() => window.clicks), 0);
 });
 
-test("exact field targeting writes the Note textarea, not the single-line field", async t => {
-  const {run, page} = await finance(t);
-  const result = await run('Given the note is "lunch", then the form is visible.');
+test("the model can name the Note field, and a second call can name Category", async t => {
+  const { run, page } = await finance(t);
+  const model = {
+    async complete(req) {
+      if (req.text?.includes("category")) {
+        return { json: { op: "fill", target: { role: "textbox", name: "Category" }, value: "Food" }, tokens: 1 };
+      }
+      if (req.clause !== "then") {
+        return { json: { op: "fill", target: { role: "textbox", name: "Note" }, value: "lunch" }, tokens: 1 };
+      }
+      return { json: { op: "check", target: { role: "heading", name: "Finance Tracker" }, expect: "visible" }, tokens: 1 };
+    },
+  };
+  const result = await run('Given the note is "lunch" and the category is "Food", then the form is visible.', { model });
   assert.equal(result.verdict, "pass", result.detail);
   assert.equal(await page.getByRole("textbox", { name: "Note", exact: true }).inputValue(), "lunch");
-  assert.equal(await page.getByRole("textbox", { name: "Category", exact: true }).inputValue(), "");
-});
-
-test("a filled Note textarea is still the unique Note field", async t => {
-  const {run, page} = await finance(t);
-  const result = await run('Given the note is "lunch", then the form has a field "Note".');
-  assert.equal(result.verdict, "pass", result.detail);
-  assert.equal(await page.getByRole("textbox", { name: "Note", exact: true }).inputValue(), "lunch");
-});
-
-test("a Given conjunction still fills each named field", async t => {
-  const {run, page} = await finance(t);
-  const result = await run('Given the amount is "20" and the category is "Food", then the form is visible.');
-  assert.equal(result.verdict, "pass", result.detail);
-  assert.equal(await page.getByRole("textbox", { name: "Amount", exact: true }).inputValue(), "20");
   assert.equal(await page.getByRole("textbox", { name: "Category", exact: true }).inputValue(), "Food");
-});
-
-test("the Date field can be filled by its accessible name", async t => {
-  const {run, page} = await finance(t);
-  const result = await run('Given the date is "2026-12-18", then the form has a field "Date".');
-  assert.equal(result.verdict, "pass", result.detail);
-  assert.equal(await page.getByLabel("Date").inputValue(), "2026-12-18");
 });

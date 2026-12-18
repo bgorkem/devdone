@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-import { agentMapper } from "../../dist/agent.js";
+import { agent } from "../../dist/agent.js";
 import { parseCriteria } from "../../dist/parse-criteria.js";
 
 // Use the production build with a real origin and no shared port or backend.
@@ -17,7 +17,7 @@ export async function finance(t) {
   return {
     page, url,
     run(text, options = {}) {
-      return agentMapper.run(page, { url, overlay: false, ...options }, parseCriteria(text)[0]);
+      return agent.prove(page, { url, overlay: false, ...options }, parseCriteria(text)[0]);
     },
   };
 }

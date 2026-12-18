@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-export interface CommentOptions {
+interface CommentOptions {
   pr: number;
   repo?: string;
   body: string;
@@ -11,7 +11,7 @@ export interface CommentOptions {
   post?: boolean;
 }
 
-export interface CommentOutcome {
+interface CommentOutcome {
   posted: boolean;
   body: string;
   url?: string;

@@ -10,7 +10,7 @@ This file is the working plan. `README.md` is the operator guide, including the 
 - Stage 2, the expense form, is implemented against GitHub issue #5.
 - Stage 3, the expense list and running total, is implemented against GitHub issue #7.
 - Stage 4 saves expenses in the browser against GitHub issue #9, with Clear all and Confirm clear.
-- Stage 5 is the monthly bar chart. The criteria are GitHub issue #19 and `reference/finance-tracker/steps/step-5.md`. DevDone measures the drawn bars. A written amount cannot prove a bar.
+- Stage 5 is the monthly bar chart. The criteria are GitHub issue #19 and `reference/finance-tracker/steps/step-5.md`. A chart sentence is proven only when the model names the element to check.
 - The earlier category filter and GBP/USD toggle are not part of this plan. `steps/step-6.md` and `steps/step-7.md` are removed.
 - Core CLI fixes already on `main`: scoped evidence, ordered step coverage, one browser boundary, observation-driven add-item, and versioned replay hints.
 - Pull requests run `.github/workflows/devdone.yml` after the finance tracker production build. Without a linked issue the job runs regressions only. A linked issue is verified against the reference build.
@@ -19,7 +19,7 @@ This file is the working plan. `README.md` is the operator guide, including the 
 
 DevDone is a TypeScript CLI. It reads Given/When/Then acceptance criteria from a GitHub issue or a local file, drives a Playwright browser session, captures screenshot or video proof, and prepares a pass/fail verdict (`DevDone proven`) as a pull-request comment.
 
-Given and When may use an OpenAI-compatible model (`DEVDONE_MODEL_API_KEY`). Then is checked from the source clause. There is no separate judge model. An MCP server is still a later phase.
+The model (`DEVDONE_MODEL_API_KEY`) names the element and the operation for every clause, including Then. There is no separate judge model.
 
 The package name is `devdone`.
 
@@ -34,14 +34,14 @@ The accompanying demo is a personal finance tracker in five stages. A later scra
 
 ## Current CLI
 
-- Commands: `devdone parse --file|--issue [--repo]` and `devdone verify (--file|--issue|--pr) --url <app> [--out] [--video] [--headed] [--delay <ms>] [--cache <file>] [--repo] [--pr] [--post]`.
+- Command: `devdone verify (--file|--issue|--pr) --url <app> [--out] [--video] [--headed] [--delay <ms>] [--repo] [--pr] [--post]`.
 - Exit codes: `0` proven, `1` error, `2` no criteria, `3` not proven.
-- Default proof directory: `.devdone/proof`. Default cache: `.devdone/cache.json`. A PR comment is a dry run unless `--post` is passed.
-- Model: `DEVDONE_MODEL_API_KEY`, optional `DEVDONE_MODEL_BASE_URL`, `DEVDONE_MODEL`, and `DEVDONE_MODEL_BUDGET_TOKENS`. Without a key, the cache and phrase rules still run.
-- Then checks come from the source. Quoted text is exact. A number needs a unique labelled value. A bar check measures the rendered bar.
-- Cache version 2 stores scenarios and revalidated control hints. A version 1 file keeps scenarios and drops stale hints.
-- `src/browser.ts` is the only mutation path. `src/mapper.ts` compiles phrase rules and does not touch the page.
-- The agent in `src/agent.ts` runs each criterion in source order. A clause with no proof is `unmapped`, never a pass. Each criterion starts in a fresh browser context.
+- Default proof directory: `.devdone/proof`. A PR comment is a dry run unless `--post` is passed.
+- Model: `DEVDONE_MODEL_API_KEY` is required. `DEVDONE_MODEL_BASE_URL`, `DEVDONE_MODEL`, and `DEVDONE_MODEL_BUDGET_TOKENS` have defaults. Set them in the environment, not as CLI arguments. The CLI does not read `.env`. The model names the element. A missing key exits 1.
+- A check reads only the element the model named. The CLI has no phrase matchers for text, numbers, rows, lists, or bars.
+- Version 1 has no cache. Each clause is sent to the model.
+- `src/browser.ts` is the only mutation path. `src/parse-criteria.ts` splits a clause on "and" outside quotes.
+- `agent.prove` in `src/agent.ts` proves each criterion in source order. A clause with no proof is `unmapped`, never a pass. Each criterion starts in a fresh browser context.
 
 ## Known gaps
 
@@ -98,7 +98,7 @@ Read monthly spending from the drawn bar chart. Issue #19.
 - Given dated January and March expenses, then the January bar shows £400 and the March bar shows £1200.
 - Given the page loads with no dated expenses, then the text "No spending yet" is visible.
 
-The proof is the bar height. Each named month is measured on its own. A short bar fails even if the month label is still present.
+The chart draws the bars. Proving a bar sentence requires a model that names the element to check. A month label alone is not the proof.
 
 ## Outside this repo
 

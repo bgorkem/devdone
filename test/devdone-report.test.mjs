@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { hasRule } from "../dist/mapper.js";
+import { asStep } from "../dist/model.js";
 import assert from "node:assert/strict";
 import { artifactMarkdown, artifactName, commentBody, criteriaMode, priorVersions } from "../.github/scripts/devdone-report.mjs";
 
@@ -54,15 +54,11 @@ test("runs share one artifact name and replay older reports only once", () => {
   assert.deepEqual(priorVersions([...older, { name: "DevDone", commit_oid: "d8c2b47", body: "## DevDone proven" }]), []);
 });
 
-test("domain phrases are not rules, and a Then click is not an action", () => {
-  assert.equal(hasRule("given", "£20 Food was added"), false);
-  assert.equal(hasRule("when", "£20 Food is added"), false);
-  assert.equal(hasRule("then", "£20 Food is added"), false);
-  assert.equal(hasRule("given", "the list is empty"), false);
-  assert.equal(hasRule("then", "the list shows 0 rows"), false);
-  assert.equal(hasRule("when", "the page is reloaded"), true);
-  assert.equal(hasRule("when", '"Clear all" is clicked'), true);
-  assert.equal(hasRule("then", '"Clear all" is clicked'), false);
+test("old phrase intents are not commands, and Then cannot click", () => {
+  assert.equal(asStep({ intent: "add-item", item: { value: 20, name: "Food" } }, "given"), null);
+  assert.equal(asStep({ intent: "reload" }, "when"), null);
+  assert.equal(asStep({ op: "click", target: { role: "button", name: "Clear all" } }, "then"), null);
+  assert.equal(asStep({ op: "click", target: { role: "button", name: "Clear all" } }, "when")?.op, "click");
 });
 
 test("comment keeps the verdict and a stable marker", () => {
