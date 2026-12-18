@@ -33,35 +33,49 @@ export async function executeObservedAdd(
     await page.perform({ kind: "fill", target: nameControl, value: step.item.name });
   }
 
-  const beforeButtons = buttonNames(await page.observe());
+  const beforeButtons = buttonCounts(await page.observe());
   take();
   const submit = await bind(step.target?.purpose ?? "submit-add", "submit");
   await page.perform({ kind: "click", target: submit });
   await waitForItem(page, String(value), step.item?.name, beforeButtons, take);
 }
 
-function buttonNames(controls: { role: string; name: string }[]): Set<string> {
-  return new Set(controls.filter((control) => control.role === "button" && control.name).map((control) => control.name));
+function buttonCounts(controls: { role: string; name: string }[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const control of controls) {
+    if (control.role !== "button" || !control.name) continue;
+    counts.set(control.name, (counts.get(control.name) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function revealedButtons(before: Map<string, number>, after: Map<string, number>): string[] {
+  const names: string[] = [];
+  for (const [name, count] of after) {
+    const extra = count - (before.get(name) ?? 0);
+    for (let i = 0; i < extra; i++) names.push(name);
+  }
+  return names;
 }
 
 async function waitForItem(
   page: BrowserSession,
   value: string,
   name: string | undefined,
-  beforeButtons: Set<string>,
+  beforeButtons: Map<string, number>,
   take: () => void,
 ): Promise<void> {
   const start = Date.now();
   let confirmed = false;
   while (Date.now() - start < EFFECT_MS) {
     if (!confirmed) {
-      const revealed = (await page.observe()).filter(
-        (control) => control.role === "button" && control.name && !beforeButtons.has(control.name),
-      );
+      const after = buttonCounts(await page.observe());
+      const revealed = revealedButtons(beforeButtons, after);
       if (revealed.length > 1) throw new DiscoveryGap("ambiguous control for revealed action");
       if (revealed.length === 1) {
+        if ((after.get(revealed[0]!) ?? 0) !== 1) throw new DiscoveryGap("ambiguous control for revealed action");
         take();
-        await page.perform({ kind: "click", target: revealed[0]!.name });
+        await page.perform({ kind: "click", target: revealed[0]! });
         confirmed = true;
       }
     }

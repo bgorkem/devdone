@@ -14,6 +14,7 @@ const repeated = pathToFileURL(path.resolve("test/fixtures/repeated-labels.html"
 const rows = pathToFileURL(path.resolve("test/fixtures/rows.html")).href;
 const twoConfirms = pathToFileURL(path.resolve("test/fixtures/two-confirms.html")).href;
 const listRows = pathToFileURL(path.resolve("test/fixtures/list-rows.html")).href;
+const sameName = pathToFileURL(path.resolve("test/fixtures/same-name-confirm.html")).href;
 
 const addModel = {
   async complete(req) {
@@ -104,6 +105,18 @@ test("list items and row headers can prove a same-row value", async () => {
   assert.equal(header.verdict, "pass", header.detail);
   const partial = await run(listRows, 'Given the page loads, then the "bolts" row shows "2".');
   assert.equal(partial.verdict, "fail", partial.detail);
+  const phrase = await run(listRows, 'Given the page loads, then the "red bolts" row shows "5".');
+  assert.equal(phrase.verdict, "pass", phrase.detail);
+});
+
+test("a newly revealed button that reuses an existing name stays ambiguous", async () => {
+  const result = await run(
+    sameName,
+    'Given 2 bolts were added, then the "bolts" row shows "2".',
+    { model: addModel, budget: new Budget(8000) },
+  );
+  assert.equal(result.verdict, "unmapped", result.detail);
+  assert.match(result.detail ?? "", /ambiguous/);
 });
 
 test("repeated labels stay an explicit ambiguity gap", async () => {
