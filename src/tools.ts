@@ -41,14 +41,13 @@ export function button(page: Page, name: string): Locator {
 
 export function locate(page: Page, control: LocatedControl): Locator {
   if (control.listLike) {
-    if (control.tag === "ul" || control.tag === "ol" || control.role === "list") {
-      return control.name
-        ? page.getByRole("list", { name: control.name, exact: true })
-        : page.locator(control.tag === "ol" ? "ol" : control.tag === "ul" ? "ul" : "[role='list']");
-    }
-    return control.name
-      ? page.getByRole("table", { name: control.name, exact: true })
-      : page.locator(control.tag === "table" ? "table" : "[role='table'], [role='grid']");
+    const role = control.role === "grid" || control.role === "table" || control.role === "list"
+      ? control.role
+      : control.tag === "table" ? "table" : "list";
+    const named = control.name
+      ? page.getByRole(role, { name: control.name, exact: true })
+      : page.getByRole(role);
+    return named.and(page.locator(control.tag));
   }
   const role = control.role === "combobox" || control.role === "button" || control.role === "textbox" ? control.role : "textbox";
   return page.getByRole(role, { name: control.name, exact: true });

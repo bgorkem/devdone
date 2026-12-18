@@ -9,7 +9,7 @@ import { criteriaKey, emptyCache, pieceKey } from "../dist/cache.js";
 import { domHash } from "../dist/discover.js";
 import { Budget, ModelFailure } from "../dist/model.js";
 import { parseCriteria } from "../dist/parse-criteria.js";
-import { count } from "../dist/tools.js";
+import { count, locate } from "../dist/tools.js";
 
 const hello = pathToFileURL(path.resolve("test/fixtures/hello.html")).href;
 const twoFields = pathToFileURL(path.resolve("test/fixtures/two-fields.html")).href;
@@ -340,6 +340,22 @@ test("a fresh context does not keep what the previous page saved", async () => {
     await second.close();
   } finally {
     await session.close();
+  }
+});
+
+test("a cached grid hint locates the grid, not a nearby table", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <table><tbody><tr><td>other</td></tr></tbody></table>
+      <div role="grid" aria-label="Parts"><div role="row"><div role="gridcell">bolts</div></div></div>
+    `);
+    const grid = { role: "grid", name: "Parts", tag: "div", listLike: true };
+    assert.equal(await locate(page, grid).count(), 1);
+    assert.equal(await locate(page, { role: "table", name: "", tag: "table", listLike: true }).count(), 1);
+  } finally {
+    await browser.close();
   }
 });
 
