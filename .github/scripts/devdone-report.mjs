@@ -18,6 +18,16 @@ const ICON = {
 
 const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i;
 
+/**
+ * A new artifact name for every run, so a failing result and a later
+ * passing result both stay in the pull request's artifacts list.
+ */
+export function artifactName(verdict, sha) {
+  const outcome = verdict === "pass" ? "pass" : "fail";
+  const short = String(sha ?? "").replace(/[^a-f0-9]/gi, "").slice(0, 7) || "unknown";
+  return `DevDone ${outcome} ${short}`;
+}
+
 /** `pr` when the pull request closes an issue, otherwise `file`. */
 export function criteriaMode(pr) {
   if (pr?.closingIssuesReferences?.[0]?.number) return "pr";

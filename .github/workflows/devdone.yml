@@ -117,9 +117,16 @@ jobs:
               [ -n "$shot" ] && attach+=(--attach "$shot")
             done < .devdone/proof/attachments.txt
           fi
+          name=$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { artifactName } from "./.github/scripts/devdone-report.mjs";
+            const doc = JSON.parse(readFileSync(".devdone/proof/verdict.json", "utf8"));
+            process.stdout.write(artifactName(doc.verdict, process.env.HEAD_SHA));
+          ')
+          echo "artifact=$name"
           gh pr-artifact publish "$PR_URL" \
             --repo "$REPO" \
-            --name "DevDone" \
+            --name "$name" \
             --body-file .devdone/proof/artifact.md \
             --commit "$HEAD_SHA" \
             "${attach[@]}"

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { artifactMarkdown, commentBody, criteriaMode } from "../.github/scripts/devdone-report.mjs";
+import { artifactMarkdown, artifactName, commentBody, criteriaMode } from "../.github/scripts/devdone-report.mjs";
 
 const doc = {
   verdict: "pass",
@@ -37,6 +37,12 @@ test("artifact table puts the screenshot before the verdict", () => {
     ".devdone/proof/01-criterion-1-pass.png",
     ".devdone/proof/02-criterion-2-fail.png",
   ]);
+});
+
+test("each run keeps its own artifact name", () => {
+  assert.equal(artifactName("pass", "a4bc2bd794cb5e428c5fccdfeda7908a19e6d205"), "DevDone pass a4bc2bd");
+  assert.equal(artifactName("fail", "a8b543d3a67e38c1d47caee3d0025f059fd98c94"), "DevDone fail a8b543d");
+  assert.equal(artifactName("unmapped", "abc1234"), "DevDone fail abc1234");
 });
 
 test("comment keeps the verdict and a stable marker", () => {
