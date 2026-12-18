@@ -1,19 +1,24 @@
 import type { Locator, Page } from "playwright";
-import { AssertionFailed, count, expectVisible, rows } from "./tools.js";
+import { AssertionFailed, count, expectVisible } from "./tools.js";
 
 /** Reject an unsupported expectation rather than substituting a model's easier check. */
 export async function verifySource(page: Page, text: string) {
   const list = /^(?:the )?list (?:shows|contains) (?:(\d+) rows?|"([^"]+)")$/i.exec(text);
   if (list) {
     const collection = page.getByRole("list").or(page.getByRole("table")).or(page.getByRole("grid"));
-    const records = rows(collection);
     if (list[1] !== undefined) {
       const actual = await count(collection);
       if (actual !== Number(list[1])) throw new AssertionFailed(`row count is ${actual}, not ${list[1]}`);
     } else {
       await expectVisible(collection, "one visible list or table");
-      const match = records.filter({has: page.getByText(list[2]!, {exact:true}).filter({visible:true})});
-      if (!(await match.count())) throw new AssertionFailed(`no row contains "${list[2]}"`);
+      const items = collection.getByRole("row").or(collection.getByRole("listitem"));
+      const matches = await items.evaluateAll((rows, expected) => rows.some(row => {
+        const cells = row.querySelectorAll("td, [role=cell], [role=gridcell]");
+        return Array.from(cells.length ? cells : [row]).some(cell =>
+          cell instanceof HTMLElement && cell.checkVisibility({visibilityProperty:true}) &&
+          cell.innerText.trim() === expected);
+      }), list[2]!);
+      if (!matches) throw new AssertionFailed(`no row contains "${list[2]}"`);
     }
     return {status:"ok"} as const;
   }

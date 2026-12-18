@@ -54,8 +54,8 @@ jobs:
           npm ci
           npm run build
 
-      - name: Finance Tracker regression tests (not issue verification)
-        run: node --test test/finance/*.test.mjs
+      - name: CLI and Finance Tracker regression tests (not issue verification)
+        run: node --test test/*.test.mjs test/finance/*.test.mjs
 
       - name: Serve the production build
         working-directory: reference/finance-tracker

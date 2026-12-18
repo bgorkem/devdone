@@ -9,6 +9,7 @@ import { criteriaKey, emptyCache, pieceKey } from "../dist/cache.js";
 import { domHash } from "../dist/discover.js";
 import { Budget, ModelFailure } from "../dist/model.js";
 import { parseCriteria } from "../dist/parse-criteria.js";
+import { count } from "../dist/tools.js";
 
 const hello = pathToFileURL(path.resolve("test/fixtures/hello.html")).href;
 const twoFields = pathToFileURL(path.resolve("test/fixtures/two-fields.html")).href;
@@ -238,17 +239,30 @@ test("a fresh context does not keep what the previous page saved", async () => {
   }
 });
 
-test("a Then click from the model is not performed", async () => {
+test("nested list items do not inflate the parent count", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<ul aria-label="outer"><li>A<ul><li>B</li></ul></li></ul>');
+    assert.equal(await count(page.getByRole("list", {name:"outer"})), 1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Then is verified from source without asking the model for an action", async () => {
   const [criterion] = parseCriteria('Given the page loads, then the text "Hello" is visible.');
+  const requests = [];
   const result = await run(hello, criterion, {
     budget: new Budget(8000),
     model: {
       async complete(req) {
+        requests.push(req.clause);
         if (req.clause === "then") return { json: { intent: "click", target: { name: "Save" } }, tokens: 1 };
         return { json: { unresolved: true }, tokens: 1 };
       },
     },
   });
   assert.equal(result.verdict, "pass", result.detail);
-  assert.ok((result.modelCalls ?? 0) >= 1);
+  assert.deepEqual(requests, ["given"]);
 });

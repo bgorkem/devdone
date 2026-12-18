@@ -93,10 +93,6 @@ export async function openApp(page: Page, url: string): Promise<void> {
   await page.locator("input, textarea, button, h1, [role='heading']").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
 }
 
-export function rows(collection: Locator): Locator {
-  return collection.locator("tbody > tr, li, [role=row], [role=listitem]").filter({visible:true});
-}
-
 export async function count(locator: Locator): Promise<number> {
   // An empty table can have zero height. Require a real, rendered collection,
   // and count in the same snapshot so detachment cannot turn into zero.
@@ -104,8 +100,11 @@ export async function count(locator: Locator): Promise<number> {
     const [el] = elements;
     if (elements.length !== 1 || !el || !el.checkVisibility({visibilityProperty:true}) ||
         el.closest('[aria-busy="true"]') || !el.getBoundingClientRect().width) return null;
-    if (el.matches("table") && !el.querySelector("tbody")) return null;
-    const records = el.querySelectorAll("tbody > tr, li, [role=row], [role=listitem]");
+    if (el.matches("table") && !el.querySelector(":scope > tbody")) return null;
+    const selector = el.matches("ul, ol, [role=list]")
+      ? ":scope > li, :scope > [role=listitem]"
+      : ":scope > tbody > tr, :scope > [role=row], :scope > [role=rowgroup] > [role=row]";
+    const records = el.querySelectorAll(selector);
     return Array.from(records).filter(row => row.checkVisibility({visibilityProperty:true})).length;
   });
   if (result === null) throw new AssertionFailed("no unique, rendered collection to count");
