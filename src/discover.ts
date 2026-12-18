@@ -14,6 +14,7 @@ export interface ControlCandidate {
   singleLineText: boolean;
   multiline: boolean;
   listLike: boolean;
+  inDialog: boolean;
 }
 
 export type DiscoverHint = "numeric" | "text" | "submit" | "list" | "button" | "any";
@@ -71,6 +72,7 @@ export async function listControls(page: Page): Promise<ControlCandidate[]> {
           !["hidden", "submit", "button", "checkbox", "radio", "file", "image", "range"].includes(inputType),
         multiline: tag === "textarea",
         listLike: tag === "table" || tag === "ul" || tag === "ol" || role === "list" || role === "grid" || role === "table",
+        inDialog: Boolean(el.closest("dialog[open], [role='dialog'], [role='alertdialog']")),
       });
     }
     return out;

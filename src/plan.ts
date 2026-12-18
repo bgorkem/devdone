@@ -33,17 +33,17 @@ export async function executeObservedAdd(
     await page.perform({ kind: "fill", target: nameControl, value: step.item.name });
   }
 
-  const beforeButtons = buttonCounts(await page.observe());
+  const beforeButtons = dialogButtonCounts(await page.observe());
   take();
   const submit = await bind(step.target?.purpose ?? "submit-add", "submit");
   await page.perform({ kind: "click", target: submit });
   await waitForItem(page, String(value), step.item?.name, beforeButtons, take);
 }
 
-function buttonCounts(controls: { role: string; name: string }[]): Map<string, number> {
+function dialogButtonCounts(controls: { role: string; name: string; inDialog?: boolean }[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const control of controls) {
-    if (control.role !== "button" || !control.name) continue;
+    if (control.role !== "button" || !control.name || !control.inDialog) continue;
     counts.set(control.name, (counts.get(control.name) ?? 0) + 1);
   }
   return counts;
@@ -68,8 +68,10 @@ async function waitForItem(
   const start = Date.now();
   let confirmed = false;
   while (Date.now() - start < EFFECT_MS) {
+    const text = await page.read();
+    if (!(await page.dialogOpen()) && text.includes(value) && (!name || text.includes(name))) return;
     if (!confirmed) {
-      const after = buttonCounts(await page.observe());
+      const after = dialogButtonCounts(await page.observe());
       const revealed = revealedButtons(beforeButtons, after);
       if (revealed.length > 1) throw new DiscoveryGap("ambiguous control for revealed action");
       if (revealed.length === 1) {
@@ -79,8 +81,6 @@ async function waitForItem(
         confirmed = true;
       }
     }
-    const text = await page.read();
-    if (text.includes(value) && (!name || text.includes(name))) return;
     await page.delay(50);
   }
   throw new DiscoveryGap("action had no observable effect");

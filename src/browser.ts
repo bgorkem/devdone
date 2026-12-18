@@ -18,6 +18,7 @@ export function browserSession(page: Page) {
     hash: () => domHash(page),
     observe: () => listControls(page),
     read: () => read(page),
+    dialogOpen: () => page.locator("dialog[open], [role='dialog'], [role='alertdialog']").filter({visible:true}).count().then(n => n > 0),
     bound: async (control: ControlRecord) => await locate(page, control).count() === 1,
     verifySource: (text: string) => verifySource(page, text),
     async perform(action: Action) {
