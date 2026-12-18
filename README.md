@@ -71,6 +71,10 @@ node dist/cli.js verify --file mock/criteria.md --url mock/index.html --headed -
 4. **Capture proof** with Playwright (`src/capture.ts`). The run shows the current Given, When, or Then clause in the top-right of the page (`src/overlay.ts`), so it appears in the window, the screenshots, and the video.
 5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`).
 
+## Design: three layers
+
+**Design only. Not implemented.** The proposed split between the CI job, an LLM agent, and the deterministic CLI is written up in [docs/DESIGN.md](docs/DESIGN.md). That document is for review. The CLI still maps phrases with the rule table in `src/mapper.ts`.
+
 ## Step overlay
 
 During a run, DevDone draws the clause it is checking in the top-right corner of the page. The label is a single fixed element, `__devdone_step_overlay`: a bold **Given**, **When**, or **Then**, a middle dot, then the criterion text, truncated with an ellipsis (`max-width: 40vw`). It sits at `top: 12px; right: 12px`, above the page (`z-index: 2147483647`), and ignores pointer events. `setOverlay` updates that same element in place; `hideOverlay` removes it at the end of the run. The page under test does not include this label.

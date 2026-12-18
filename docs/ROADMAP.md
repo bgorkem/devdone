@@ -73,7 +73,7 @@ Do these as their own stages, after Bulent picks one. Do not fold them into a Fi
 
 ### Separate judge model
 
-The GitHub description says the CLI proves acceptance criteria with Playwright and a separate judge model. Today `src/mapper.ts` is only the phrase-rule table. Still to design: an LLM-backed mapper and/or a visual judge over the screenshot or DOM, configurable, with no secrets hardcoded and no tokens printed.
+The GitHub description says the CLI proves acceptance criteria with Playwright and a separate judge model. Today `src/mapper.ts` is only the phrase-rule table. The design for an LLM agent above a deterministic CLI, including discovery cache and a later MCP boundary, is in [DESIGN.md](DESIGN.md). That file is design only and is not built. No secrets are hardcoded and no tokens are printed.
 
 ### GitHub end to end
 
