@@ -47,6 +47,8 @@ interface RunState {
   entry: CacheEntry;
   cache: CacheFile;
   scenarioKey: string;
+  /** Purposes that existed on a DOM hash this run replaced. */
+  priorPurposes: Set<string>;
   allowModel: boolean;
   modelCalls: number;
   rediscovered: string[];
@@ -73,10 +75,19 @@ export const agentMapper: StepMapper = {
 
     const cache = ctx.cache ?? emptyCache();
     ctx.cache = cache;
+    if (!cache.scenarios) cache.scenarios = {};
     const hash = await domHash(page);
-    let entry = cache.entries.find((item) => item.domHash === hash);
+    const priorPurposes = new Set<string>();
+    const current = cache.entries.filter((item) => item.domHash === hash);
+    const dropped = cache.entries.length - current.length;
+    for (const item of cache.entries) {
+      if (item.domHash === hash) continue;
+      for (const control of item.controls) priorPurposes.add(control.purpose);
+    }
+    cache.entries = current;
+    let entry = current[0];
     if (!entry) {
-      entry = { domHash: hash, appVersion: ctx.appVersion ?? null, controls: [], scenarios: {} };
+      entry = { domHash: hash, appVersion: ctx.appVersion ?? null, controls: [] };
       cache.entries.push(entry);
     }
     const scenarioKey = criteriaKey(criterion.raw);
@@ -85,14 +96,15 @@ export const agentMapper: StepMapper = {
       entry,
       cache,
       scenarioKey,
+      priorPurposes,
       allowModel: true,
       modelCalls: 0,
       rediscovered: [],
-      dirty: false,
+      dirty: dropped > 0,
     };
     if (!ctx.budget) ctx.budget = new Budget(8000);
     const budget = ctx.budget;
-    const scenario = entry.scenarios[scenarioKey];
+    const scenario = cache.scenarios[scenarioKey];
     const scenarioHit = scenario !== undefined;
     const learned: Record<string, StructuredStep> = {};
 
@@ -150,7 +162,7 @@ export const agentMapper: StepMapper = {
     }
 
     if (!scenarioHit) {
-      state.entry.scenarios[scenarioKey] = { pieces: learned };
+      cache.scenarios[scenarioKey] = { pieces: learned };
       state.dirty = true;
     }
     if (state.dirty && ctx.cachePath) await saveCache(ctx.cachePath, cache);
@@ -316,10 +328,7 @@ async function resolveControl(
 }
 
 function rememberControl(state: RunState, purpose: string, candidate: ControlCandidate): ControlRecord {
-  const prior = state.cache.entries.some(
-    (entry) => entry.domHash !== state.hash && entry.controls.some((control) => control.purpose === purpose),
-  );
-  if (prior) state.rediscovered.push(purpose);
+  if (state.priorPurposes.has(purpose)) state.rediscovered.push(purpose);
   const record = recordFromCandidate(purpose, candidate);
   state.entry.controls = state.entry.controls.filter((control) => control.purpose !== purpose);
   state.entry.controls.push(record);

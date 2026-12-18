@@ -111,19 +111,15 @@ test("a malformed cached step does not pass, and a Then action is not replayed",
     const unknown = parseCriteria("Given the page loads, then the widget count is 4.")[0];
     const visible = parseCriteria('Given the page loads, then the text "Hello" is visible.')[0];
     const cache = emptyCache();
-    cache.entries.push({
-      domHash: hash,
-      appVersion: null,
-      controls: [],
-      scenarios: {
-        [criteriaKey(unknown.raw)]: {
-          pieces: { [pieceKey("then", unknown.then[0])]: { intent: "dance" } },
-        },
-        [criteriaKey(visible.raw)]: {
-          pieces: { [pieceKey("then", visible.then[0])]: { intent: "click", target: { name: "Save" } } },
-        },
+    cache.entries.push({ domHash: hash, appVersion: null, controls: [] });
+    cache.scenarios = {
+      [criteriaKey(unknown.raw)]: {
+        pieces: { [pieceKey("then", unknown.then[0])]: { intent: "dance" } },
       },
-    });
+      [criteriaKey(visible.raw)]: {
+        pieces: { [pieceKey("then", visible.then[0])]: { intent: "click", target: { name: "Save" } } },
+      },
+    };
     const missed = await agentMapper.run(page, { url: hello, cache, budget: new Budget(8000) }, unknown);
     assert.equal(missed.verdict, "unmapped", missed.detail);
     const kept = await agentMapper.run(page, { url: hello, cache, budget: new Budget(8000) }, visible);

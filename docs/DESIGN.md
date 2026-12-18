@@ -101,7 +101,7 @@ The first run that resolves a control writes a record:
 - role
 - purpose (the semantic `target.purpose`)
 
-The map is keyed by app version, when the app exposes one, or by a hash of the DOM shape (roles, names, and input types, not user-entered values). The file is JSON.
+The control map is keyed by app version, when the app exposes one, or by a hash of the DOM shape (roles, names, and input types, not user-entered values). Parsed steps are keyed by the criterion text, not by that hash, so a UI change drops the controls and keeps the meaning of each clause. The file keeps only the control map for the DOM hash just seen. The file is JSON.
 
 The same file is the contract for CI and for a local run. It may be committed so both sides share it, or stored as a workflow artifact and checked in when a human accepts a new mapping. Which of those two is an open question (section 6).
 
@@ -129,7 +129,7 @@ A later phase can host those tools in an MCP server. This design does not build 
 **Design only.** Each scenario is a case the design must answer. None of them are built here.
 
 1. **Repeated runs, unchanged UI.** Cache hits. No model calls. The CLI replays locate, fill, click, read, reload, and count. Cost is browser time only.
-2. **UI changed between runs.** The DOM-shape hash differs. Affected cache entries are dropped. Discovery runs again. The new map is written. The run reports which purposes were rediscovered.
+2. **UI changed between runs.** The DOM-shape hash differs. The old control map is dropped and those controls are rediscovered. Parsed steps for the same criterion text are kept, so the model is not asked to read the clause again. The run reports which purposes were rediscovered.
 3. **Novel acceptance criteria, no cached mapping.** Every purpose is a miss. The agent parses intents, discovery ranks controls, ambiguous sets go back to the model, and the cache is filled. Unresolved purposes stay unmapped.
 4. **CI with a cache.** The job uses the committed JSON, or downloads the last accepted artifact. Model calls happen only for gaps. The key is present but unused when every step hits.
 5. **CI without a cache.** The job behaves as scenario 3. The key is required. The run is slower and costs tokens. The resulting JSON is uploaded for review. It is not committed automatically.

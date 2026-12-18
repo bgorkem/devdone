@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { financeFixture } from "./fixture-model.mjs";
 import { agentMapper } from "../dist/agent.js";
-import { loadCache, saveCache } from "../dist/cache.js";
+import { criteriaKey, loadCache, saveCache } from "../dist/cache.js";
 import { startProofSession } from "../dist/capture.js";
 import { Budget } from "../dist/model.js";
 import { parseCriteria } from "../dist/parse-criteria.js";
@@ -132,13 +132,22 @@ test("a changed DOM hash drops the old map and reports rediscovery", { timeout: 
   for (const entry of cache.entries) entry.domHash = `stale-${entry.domHash}`;
   await saveCache(stalePath, cache);
   const [result] = await runCriteria([criterion], {
-    model: financeFixture(),
+    model: {
+      async complete() {
+        throw new Error("parsed steps should survive a DOM change");
+      },
+    },
     budget: new Budget(8000),
     cache: await loadCache(stalePath),
     cachePath: stalePath,
   });
   assert.equal(result.verdict, "pass", result.detail);
+  assert.equal(result.modelCalls ?? 0, 0);
   assert.match(result.detail ?? "", /rediscovered:/);
+  const saved = await loadCache(stalePath);
+  assert.equal(saved.entries.some((entry) => entry.domHash.startsWith("stale-")), false);
+  assert.equal(saved.entries.length, 1);
+  assert.ok(saved.scenarios[criteriaKey(criterion.raw)]);
   await rm(dir, { recursive: true, force: true });
 });
 

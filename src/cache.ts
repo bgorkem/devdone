@@ -15,20 +15,26 @@ export interface ControlRecord {
   selector: { by: "role"; role: string; name: string };
 }
 
+export interface ScenarioRecord {
+  pieces: Record<string, StructuredStep>;
+}
+
 export interface CacheEntry {
   domHash: string;
   appVersion: string | null;
   controls: ControlRecord[];
-  scenarios: Record<string, { pieces: Record<string, StructuredStep> }>;
 }
 
 export interface CacheFile {
   version: 1;
+  /** Parsed steps, keyed by the criterion text. A DOM change does not drop these. */
+  scenarios: Record<string, ScenarioRecord>;
+  /** Control maps. Only the hash of the page just seen is kept. */
   entries: CacheEntry[];
 }
 
 export function emptyCache(): CacheFile {
-  return { version: 1, entries: [] };
+  return { version: 1, scenarios: {}, entries: [] };
 }
 
 export function criteriaKey(raw: string): string {
@@ -60,31 +66,46 @@ export async function loadCache(file: string): Promise<CacheFile> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return emptyCache();
     throw err;
   }
-  const parsed = JSON.parse(raw) as CacheFile;
+  const parsed = JSON.parse(raw) as {
+    version?: number;
+    scenarios?: CacheFile["scenarios"];
+    entries?: Array<CacheEntry & { scenarios?: CacheFile["scenarios"] }>;
+  };
   if (parsed.version !== 1 || !Array.isArray(parsed.entries)) {
     throw new Error(`cache file ${file} is not a version 1 DevDone cache`);
   }
-  return parsed;
+  const scenarios: CacheFile["scenarios"] = { ...(parsed.scenarios ?? {}) };
+  const entries = parsed.entries.map((entry) => {
+    for (const [key, scenario] of Object.entries(entry.scenarios ?? {})) {
+      if (!scenarios[key]) scenarios[key] = scenario;
+    }
+    return {
+      domHash: entry.domHash,
+      appVersion: entry.appVersion ?? null,
+      controls: Array.isArray(entry.controls) ? entry.controls : [],
+    };
+  });
+  return { version: 1, scenarios, entries };
 }
 
 export async function saveCache(file: string, cache: CacheFile): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const stable: CacheFile = {
     version: 1,
+    scenarios: sortScenarios(cache.scenarios ?? {}),
     entries: [...cache.entries]
       .sort((a, b) => a.domHash.localeCompare(b.domHash))
       .map((entry) => ({
         domHash: entry.domHash,
         appVersion: entry.appVersion,
         controls: [...entry.controls].sort((a, b) => a.purpose.localeCompare(b.purpose)),
-        scenarios: sortScenarios(entry.scenarios),
       })),
   };
   await writeFile(file, JSON.stringify(stable, null, 2) + "\n");
 }
 
-function sortScenarios(scenarios: CacheEntry["scenarios"]): CacheEntry["scenarios"] {
-  const out: CacheEntry["scenarios"] = {};
+function sortScenarios(scenarios: CacheFile["scenarios"]): CacheFile["scenarios"] {
+  const out: CacheFile["scenarios"] = {};
   for (const key of Object.keys(scenarios).sort()) {
     const pieces = scenarios[key]?.pieces ?? {};
     const sorted: Record<string, StructuredStep> = {};
