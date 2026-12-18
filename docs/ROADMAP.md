@@ -4,7 +4,13 @@ Handover from the ByteBot session into this repo, written 18 Dec 2026. Current `
 
 Repository: [bgorkem/devdone](https://github.com/bgorkem/devdone) (public, MIT). Owner: Bulent Gorkem.
 
-This file is the working plan. It does not start the next stage. Each stage below is its own pull request, chosen and reviewed by Bulent.
+This file is the working plan. Each stage is its own pull request, chosen and reviewed by Bulent.
+
+## Progress
+
+- Stage 1, the app shell, is implemented in `reference/finance-tracker/src/`. The criteria are GitHub issue #2. A local `devdone verify --issue 2 --url http://127.0.0.1:5173` run was **DevDone proven**, 2/2, exit 0. Nothing was posted to GitHub.
+- Stages 2–7 are not started.
+- A GitHub Actions workflow that runs DevDone after a build is the next deferred item.
 
 ## Product
 
@@ -43,7 +49,7 @@ Checked again while writing this file:
 - `npm test`: 7 tests, all passing (`test/parse-criteria.test.mjs` covers the parser, conjunction splitting, every finance-tracker step file, the mock criteria, dry-run comments, and the not-proven heading).
 - After `npm run build`, `node dist/cli.js --version`, `npx --no-install devdone --version`, and `npm exec --offline -- devdone --version` all print `0.1.0` from this checkout (npm 11.21.2). `npm install` does not create `node_modules/.bin/devdone`. `npx` still runs `dist/cli.js` from this package's `bin`.
 - Mock app (`mock/`): static sign-up page. The step label in the top-right is drawn by the CLI. Re-run on 18 Dec 2026, headless: `mock/criteria.md` was **DevDone proven**, 5/5, exit `0`; `mock/criteria-failing.md` was **DevDone not proven**, 2/3, exit `3` (the deliberate wrong heading). A headed run with `--delay` is the watchable demo in the README.
-- Reference app (`reference/finance-tracker/`): Vite + React + TypeScript package skeleton, `index.html`, and `steps/step-1.md` … `steps/step-7.md`. There is no `src/` yet (`index.html` points at `/src/main.tsx`, which is not in the tree). Stage branches were held until the CLI layout was agreed.
+- Reference app (`reference/finance-tracker/`): Vite + React + TypeScript. Stage 1 is the shell in `src/` (heading "Finance Tracker" and an empty Expenses panel). `steps/step-2.md` … `steps/step-7.md` are still criteria only.
 
 `src/mapper.ts` is rule-based. A clause with no matching phrase is `⚪️ unmapped`, never a pass. Each criterion starts with a fresh `page.goto`.
 
@@ -54,7 +60,7 @@ From the 16 Dec public-repo readiness review. The README items are documented in
 1. **README (addressed in this change).** The step overlay is described in `README.md` and `mock/README.md`. `src/overlay.ts` is in the project layout. Known limitations now say that `--issue` / `--pr` are untested, that attaching proof files is still a TODO, and that the CLI is run with `node dist/cli.js` or `npx devdone`.
 2. **`.gitignore`, still open.** A custom `--out` path outside `.devdone/` is not ignored. `.env.*` would also ignore a future `.env.example`; `!.env.example` would keep that file.
 3. **Reload flicker, still open.** Every criterion calls `page.goto`, so a headed or video run flashes between criteria. Reloading only when the URL or state must reset is undecided.
-4. **GitHub criteria path, still open.** `--issue` and `--pr` call `gh` (`src/github.ts`) and have not been run against a real issue or pull request.
+4. **GitHub criteria path, partly open.** `--issue` was run locally against issue #2 for the app shell (proven, 2/2). `--pr` has not been run against a real pull request. A GitHub Actions job that runs DevDone is deferred.
 5. **Proof attachment, still open.** `src/report.ts` tells the comment that screenshots and video are local and that attaching them is a TODO. `--post` sends markdown only (`src/comment.ts`).
 6. **Playwright packaging, still open.** Playwright is a devDependency, and the CLI imports it to launch Chromium. A published install that skips devDependencies would not include it. Whether it belongs in `dependencies` is undecided.
 

@@ -88,13 +88,13 @@ src/
   report.ts           verdict markdown ("DevDone proven" / "DevDone not proven")
   comment.ts          PR comment via gh, dry run by default
 mock/                        static mock page and sample criteria for trying the CLI
-reference/finance-tracker/   skeleton: the seven planned stages' criteria in steps/
+reference/finance-tracker/   stage 1 app shell; later stages' criteria in steps/
 test/                        parser, mapper and dry-run tests
 ```
 
 ## Later: the Finance Tracker reference app
 
-The [reference app](reference/finance-tracker/README.md) is planned as seven stages, each with its own acceptance criteria in `reference/finance-tracker/steps/step-N.md`. It is only a skeleton for now and will be built after the CLI layout is agreed. The stage plan, working rules, and remaining CLI work are in [docs/ROADMAP.md](docs/ROADMAP.md). A deliberate bug can be seeded on a clearly labelled scratch branch later, to show DevDone catching a failed check. No bugs are seeded in this repo.
+The [reference app](reference/finance-tracker/README.md) is seven stages, each with acceptance criteria in `reference/finance-tracker/steps/step-N.md`. Stage 1, the app shell, is implemented. Stages 2–7 are still criteria only. The stage plan, working rules, and remaining CLI work are in [docs/ROADMAP.md](docs/ROADMAP.md). A deliberate bug can be seeded on a clearly labelled scratch branch later, to show DevDone catching a failed check. No bugs are seeded in this repo.
 
 ## Development
 
@@ -105,7 +105,7 @@ npm test
 
 ## Known limitations
 
-- **`--issue` and `--pr` are untested.** `src/github.ts` reads an issue body, or the issue linked from a pull request, with the `gh` CLI. That path has not been run against a real GitHub issue or pull request. Runs checked so far use `--file`.
+- **`--pr` is untested.** `src/github.ts` reads an issue body, or the issue linked from a pull request, with the `gh` CLI. `--issue` was run locally against issue #2 for the finance-tracker shell. `--pr` has not been run against a real pull request.
 - **Proof files are not attached to the comment.** Screenshots and video stay in the output folder. The comment names those paths and says attaching them is still a TODO (`src/report.ts`). `--post` sends the comment text only.
 - **Invoke the CLI with `node dist/cli.js` or `npx devdone`.** Both work after `npm run build`. `npx` uses this package's `bin` and does not need `node_modules/.bin/devdone` or a copy from the registry. A bare `devdone` command is not on the path.
 - **Playwright is a devDependency.** `npm install` in this repo installs it, and `src/capture.ts` imports it when a run starts. A published install that omits devDependencies would not include it. Moving it to `dependencies` is still open.
