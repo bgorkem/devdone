@@ -155,12 +155,11 @@ jobs:
           EOF
           count=$(cat /tmp/devdone-keep-count)
           echo "keeping $count failing report(s)"
-          i=0
-          while [ "$i" -lt "$count" ]; do
-            name=$(cat "/tmp/devdone-keep-$i.name")
-            gh pr-artifact publish "$PR_URL" --repo "$REPO" --name "$name" --body-file "/tmp/devdone-keep-$i.md" --commit ''
-            i=$((i + 1))
-          done
+          if [ "$count" -gt 0 ]; then
+            # A new name with no commit stays on the Artifacts tab. Re-publishing
+            # the old name cannot drop the commit it was first tied to.
+            gh pr-artifact publish "$PR_URL" --repo "$REPO" --name "DevDone not proven" --body-file /tmp/devdone-keep-0.md --commit ''
+          fi
 
       - name: Update the pull request comment
         if: always() && hashFiles('.devdone/proof/comment.md') != '' && github.event.pull_request.head.repo.full_name == github.repository
