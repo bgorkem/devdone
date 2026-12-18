@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bars lie</title>
+  <style>
+    body { margin: 24px; font: 16px/1.4 sans-serif; background: #fff; }
+    figure { margin: 0; width: 360px; padding-bottom: 12px; }
+    .plot { display: flex; align-items: flex-start; gap: 8px; }
+    .axis { position: relative; width: 56px; height: 200px; }
+    .tick { position: absolute; right: 0; transform: translateY(50%); font-size: 12px; }
+    .bars { display: flex; align-items: flex-end; flex: 1; height: 200px; border-left: 1px solid #111; border-bottom: 1px solid #111; background: #fff; }
+    .col { flex: 1; display: flex; justify-content: center; align-items: flex-end; height: 100%; }
+    .bar { width: 28px; background: #0f766e; }
+    .months { display: flex; }
+    .months div { flex: 1; text-align: center; margin-top: 6px; font-weight: 600; }
+    .claim { margin: 8px 0 0; }
+  </style>
+</head>
+<body>
+  <figure aria-label="Monthly spending">
+    <div class="plot">
+      <div class="axis">
+        <span class="tick" style="bottom: 200px">£1200</span>
+        <span class="tick" style="bottom: 100px">£600</span>
+        <span class="tick" style="bottom: 0">£0</span>
+      </div>
+      <div>
+        <div class="bars">
+          <div class="col"><div class="bar" style="height: 133.333px"></div></div>
+          <div class="col"><div class="bar" style="height: 200px"></div></div>
+        </div>
+        <div class="months"><div>March</div><div>April</div></div>
+      </div>
+    </div>
+    <p class="claim">March £1,200</p>
+  </figure>
+</body>
+</html>

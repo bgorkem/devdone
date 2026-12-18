@@ -48,8 +48,10 @@ Output:
       --headed         Show the browser window (default: headless).
       --delay <ms>     Pause this many milliseconds between steps and criteria,
                        so a headed or recorded run is easy to follow. Default: 0.
-      --cache <file>   Control-discovery cache. Default: .devdone/cache.json.
-                       A hit replays tools and does not call the model.
+      --cache <file>   Control and scenario cache. Default: .devdone/cache.json.
+                       A scenario hit replays the saved action and does not call
+                       the model. Control hints are revalidated on the live page.
+                       Then is always checked from the source clause.
 
 Model (optional; the key is never printed):
   DEVDONE_MODEL_API_KEY        Secret for an OpenAI-compatible chat API.

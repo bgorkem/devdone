@@ -143,3 +143,85 @@ h1 {
   margin: 0.9rem 0 0;
   font-weight: 700;
 }
+
+.chart {
+  margin: 1.25rem 0 0;
+  padding: 1.25rem 1.5rem 2rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.chart h2 {
+  margin: 0 0 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 2px solid var(--rule);
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.chart-empty {
+  margin: 0;
+  color: #57534e;
+}
+
+.plot {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.axis {
+  position: relative;
+  width: 3.6rem;
+  height: 200px;
+  flex: none;
+}
+
+.tick {
+  position: absolute;
+  right: 0;
+  transform: translateY(50%);
+  color: #57534e;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plot-main {
+  flex: 1;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  height: 200px;
+  border-left: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  background: #fff;
+}
+
+.chart-column {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+}
+
+.chart-bar {
+  width: 1.6rem;
+  background: var(--rule);
+}
+
+.months {
+  display: flex;
+}
+
+.chart-month {
+  flex: 1;
+  margin-top: 0.4rem;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+}

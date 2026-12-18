@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { measureBar } from "./bars.js";
 import { AssertionFailed, count, expectVisible } from "./tools.js";
 
 /** Reject an unsupported expectation rather than substituting a model's easier check. */
@@ -42,6 +43,18 @@ export async function verifySource(page: Page, text: string) {
     }), [sameRow[1]!, sameRow[2]!] as const);
     if (!matches) throw new AssertionFailed(`no row contains both "${sameRow[1]}" and "${sameRow[2]}"`);
     return {status:"ok"} as const;
+  }
+
+  const bar = /^(?:the )?(?:bar for (?:"([^"]+)"|([\p{L}][\p{L} -]*?))|((?:"[^"]+"|[\p{L}][\p{L} -]*?)) bar) (?:shows|reads|is) (\p{Sc}?)(-?\d[\d,]*(?:\.\d+)?)$/iu.exec(text);
+  if (bar) {
+    const category = (bar[1] ?? bar[2] ?? bar[3] ?? "").replace(/^"|"$/g, "").trim();
+    const expected = Number((bar[5] ?? "").replace(/,/g, ""));
+    const reading = await measureBar(page, category);
+    if ("gap" in reading) return { status: "unmapped", detail: reading.gap } as const;
+    if (Math.abs(reading.amount - expected) > reading.precision) {
+      throw new AssertionFailed(`measured ${category} bar as ${reading.amount.toFixed(2)}, expected ${bar[4] ?? ""}${expected}`);
+    }
+    return { status: "ok" } as const;
   }
 
   const number = /^(?:the )?([\p{L}][\p{L} -]*?) (?:is|reads|equals) (\p{Sc}?)(-?\d+(?:\.\d+)?)$/iu.exec(text);
