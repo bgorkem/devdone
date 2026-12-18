@@ -4,7 +4,7 @@ Stage branch: `step-2` (suggested PR branch name: `feat/expense-form`)
 
 ## Acceptance criteria
 
-These lines mean the same step, written so the current DevDone rule table can check them. An empty or zero amount shows an error and adds nothing. A valid entry shows a confirmation and clears the form. DevDone enters the fixed date 2026-12-18.
+These lines mean the same step. An empty or zero amount shows an error and adds nothing. A valid entry shows a confirmation and clears the form. DevDone enters the fixed date 2026-12-18.
 
 - Given the form is shown, then it has a field labelled "Amount" and a field labelled "Category" and a field labelled "Date" and a field labelled "Note" and an "Add expense" button.
 - Given the amount is empty, when "Add expense" is clicked, then an error is shown.

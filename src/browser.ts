@@ -1,92 +1,101 @@
-import type { Page } from "playwright";
-import type { Action, Check } from "./mapper.js";
-import { button, clickable, field, locate, openApp, read, reload, count, AssertionFailed,
-  expectTextHidden, expectTextVisible, expectVisible } from "./tools.js";
-import { checkCleared, verifySource } from "./verify.js";
+import type { Locator, Page } from "playwright";
+import type { ElementTarget, Expectation } from "./model.js";
 import { setOverlay } from "./overlay.js";
-import { listControls, domHash } from "./discover.js";
-import type { ControlRecord } from "./cache.js";
 
+const OVERLAY_ID = "__devdone_step_overlay";
+
+export class AssertionFailed extends Error {}
 export class DiscoveryGap extends Error {}
 
-/** Single mutation path. The verifier below has no command that writes to the page. */
+type Command =
+  | { kind: "reload" }
+  | { kind: "click" | "fill" | "select"; target: ElementTarget; value?: string };
+
+type Probe = { target: ElementTarget; expect: Expectation; expected?: string | number };
+
+/** The only page operations. Every target comes from the model. */
 export function browserSession(page: Page) {
   return {
     open: (url: string) => openApp(page, url),
     overlay: (text: string, phase: string) => setOverlay(page, text, phase),
     delay: (ms: number) => page.waitForTimeout(ms),
-    hash: () => domHash(page),
-    observe: () => listControls(page),
-    read: () => read(page),
-    dialogOpen: () => page.locator("dialog[open], [role='dialog'], [role='alertdialog']").filter({visible:true}).count().then(n => n > 0),
-    bound: async (control: ControlRecord) => await locate(page, control).count() === 1,
-    hintValid: async (control: ControlRecord) => {
-      const locator = locate(page, control);
-      if (await locator.count() !== 1) return false;
-      const live = await locator.evaluate((el) => ({
-        tag: el.tagName.toLowerCase(),
-        role: el.getAttribute("role") ?? "",
-      }));
-      if (live.tag !== control.tag) return false;
-      const matches = (await listControls(page)).filter((candidate) =>
-        candidate.role === control.role &&
-        candidate.name === control.name &&
-        candidate.inputType === control.inputType &&
-        candidate.tag === control.tag);
-      return matches.length === 1;
-    },
-    verifySource: (text: string) => verifySource(page, text),
-    async perform(action: Action) {
+    snapshot: () => pageSnapshot(page),
+    async perform(action: Command) {
       if (action.kind === "reload") return reload(page);
-      const locator = typeof action.target !== "string" ? locate(page, action.target)
-        : action.kind === "click" ? clickable(page, action.target) : field(page, action.target);
-      const matches = await locator.count();
-      if (matches !== 1) {
-        throw new DiscoveryGap(matches > 1 ? `ambiguous ${action.kind} target` : `no ${action.kind} target`);
-      }
-      // Pin the resolved node. Re-querying the same locator after a fill can miss
-      // a textarea whose wrapping label text now includes the typed value.
-      const target = await locator.elementHandle();
-      if (!target) throw new DiscoveryGap(`no ${action.kind} target`);
+      const target = await one(page, action.target);
       if (action.kind === "click") return target.click();
       if (action.kind === "select") {
-        await target.selectOption({label:action.value});
+        await target.selectOption({ label: action.value ?? "" });
         return;
       }
-      await target.fill(action.value);
-      if (await target.inputValue() !== action.value) throw new AssertionFailed("field did not retain its value");
+      await target.fill(action.value ?? "");
+      if (await target.inputValue() !== (action.value ?? "")) throw new AssertionFailed("field did not retain its value");
     },
-    async verify(check: Check) {
-      switch (check.kind) {
-        case "ready": return expectVisible(page.locator("body"), "page");
-        case "form": return expectVisible(page.locator("form:visible"), "one visible form");
-        case "cleared": return checkCleared(page.locator("form:visible"));
-        case "field": return expectVisible(field(page, check.name), `field "${check.name}"`);
-        case "button": return expectVisible(button(page, check.name), `button "${check.name}"`);
-        case "heading": return expectVisible(page.getByRole("heading", {name:check.name, exact:true}), `heading "${check.name}"`);
-        case "visible": return expectTextVisible(page, check.name);
-        case "hidden": return expectTextHidden(page, check.name);
-        case "alert":
-        case "status": {
-          const message = page.getByRole(check.kind)
-            .or(page.locator(check.kind === "alert" ? ".error" : ".confirmation"));
-          await expectVisible(
-            check.message ? message.filter({ hasText: check.message }) : message,
-            check.message ? `${check.kind} "${check.message}"` : check.kind,
-          );
-          return;
-        }
-        case "region": {
-          const region = page.getByRole("region", {name:check.name, exact:true});
-          await expectVisible(region, `region "${check.name}"`);
-          if (check.empty) {
-            const list = region.getByRole("table").or(region.getByRole("list")).or(region.getByRole("grid"));
-            if (await count(list)) throw new AssertionFailed("area has visible rows");
-          }
-        }
+    async verify(probe: Probe) {
+      const matches = await visible(page, probe.target);
+      if (matches.length > 1) throw new DiscoveryGap("ambiguous element");
+      if (probe.expect === "hidden") {
+        if (matches.length) throw new AssertionFailed("named element is visible");
+        return;
       }
+      if (probe.expect === "count") {
+        if (matches.length !== probe.expected) throw new AssertionFailed(`count is ${matches.length}, not ${probe.expected}`);
+        return;
+      }
+      const [match] = matches;
+      if (!match) throw new AssertionFailed("named element is not visible");
+      if (probe.expect === "visible") return;
+      const actual = probe.expect === "value"
+        ? await match.inputValue()
+        : (await match.innerText()).replace(/\s+/g, " ").trim();
+      if (actual !== probe.expected) throw new AssertionFailed(`read "${actual}", expected "${probe.expected}"`);
     },
   };
 }
 
 export type BrowserSession = ReturnType<typeof browserSession>;
+
+async function pageSnapshot(page: Page): Promise<string> {
+  const overlay = page.locator(`#${OVERLAY_ID}`);
+  const present = (await overlay.count()) > 0;
+  if (present) await overlay.evaluate((el) => { el.setAttribute("aria-hidden", "true"); el.style.display = "none"; });
+  try {
+    return await page.locator("body").ariaSnapshot();
+  } finally {
+    if (present) await overlay.evaluate((el) => { el.removeAttribute("aria-hidden"); el.style.display = "block"; }).catch(() => {});
+  }
+}
+
+async function openApp(page: Page, url: string): Promise<void> {
+  await page.goto(url, { waitUntil: "load" });
+  await page.locator("input, textarea, button, h1, [role='heading']").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+}
+
+async function reload(page: Page): Promise<void> {
+  await page.reload({ waitUntil: "load" });
+  await page.locator("input, textarea, button, h1, [role='heading']").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+}
+
+function named(page: Page, target: ElementTarget): Locator {
+  if (target.text) return page.getByText(target.text, { exact: true });
+  if (!target.role) throw new DiscoveryGap("model did not name an element");
+  const role = target.role as Parameters<Page["getByRole"]>[0];
+  return target.name ? page.getByRole(role, { name: target.name, exact: true }) : page.getByRole(role);
+}
+
+async function visible(page: Page, target: ElementTarget): Promise<Locator[]> {
+  const found: Locator[] = [];
+  for (const item of await named(page, target).all()) {
+    if (await item.evaluate((el, id) => Boolean(el.closest(`#${id}`)), OVERLAY_ID).catch(() => false)) continue;
+    if (await item.isVisible().catch(() => false)) found.push(item);
+  }
+  return found;
+}
+
+async function one(page: Page, target: ElementTarget): Promise<Locator> {
+  const matches = await visible(page, target);
+  if (matches.length !== 1) throw new DiscoveryGap(matches.length ? "ambiguous element" : "no element");
+  const [match] = matches;
+  if (!match) throw new DiscoveryGap("no element");
+  return match;
+}

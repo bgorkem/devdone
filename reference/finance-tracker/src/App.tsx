@@ -1,5 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { loadExpenses, saveExpenses, totalLabel, rowLabel, type Expense } from "./expenses";
+import {
+  loadExpenses,
+  saveExpenses,
+  totalLabel,
+  rowLabel,
+  monthlyBars,
+  chartScale,
+  formatGBP,
+  type Expense,
+} from "./expenses";
+
+const PLOT_HEIGHT = 200;
 
 export default function App() {
   const [amount, setAmount] = useState("");
@@ -10,6 +21,8 @@ export default function App() {
   const [confirmation, setConfirmation] = useState("");
   const [expenses, setExpenses] = useState<Expense[]>(() => loadExpenses());
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const bars = monthlyBars(expenses);
+  const scale = chartScale(Math.max(0, ...bars.map((bar) => bar.amount)));
 
   useEffect(() => {
     saveExpenses(expenses);
@@ -97,6 +110,43 @@ export default function App() {
         </table>
         <p className="total">{totalLabel(expenses)}</p>
       </section>
+      <figure className="chart" aria-label="Monthly spending">
+        <h2>Monthly spending</h2>
+        {bars.length === 0 || scale === 0 ? (
+          <p className="chart-empty">No spending yet</p>
+        ) : (
+          <div className="plot">
+            <div className="axis" aria-hidden="false">
+              {[scale, scale / 2, 0].map((tick) => (
+                <span
+                  key={tick}
+                  className="tick"
+                  style={{ bottom: `${(tick / scale) * PLOT_HEIGHT}px` }}
+                >
+                  {formatGBP(tick).replace(/\.00$/, "")}
+                </span>
+              ))}
+            </div>
+            <div className="plot-main">
+              <div className="bars">
+                {bars.map((bar) => (
+                  <div className="chart-column" key={bar.name}>
+                    <div
+                      className="chart-bar"
+                      style={{ height: `${(bar.amount / scale) * PLOT_HEIGHT}px` }}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="months">
+                {bars.map((bar) => (
+                  <div className="chart-month" key={bar.name}>{bar.name}</div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </figure>
     </main>
   );
 }

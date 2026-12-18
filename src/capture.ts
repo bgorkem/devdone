@@ -1,27 +1,24 @@
 import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import type { Browser, Page } from "playwright";
+import type { Page } from "playwright";
 import { installOverlay } from "./overlay.js";
 
-export interface ProofOptions {
+interface ProofOptions {
   /** Folder for screenshots and video. */
   outDir: string;
   /** Record a video of the whole run. */
   video: boolean;
   /** Show the browser window instead of running headless. */
   headed?: boolean;
-  viewport?: { width: number; height: number };
 }
 
-export interface CriterionPage {
+interface CriterionPage {
   page: Page;
   /** Close this criterion's context. Video, when recorded, is saved beside the screenshots. */
   close(): Promise<{ video?: string }>;
 }
 
-export interface ProofSession {
-  browser: Browser;
-  outDir: string;
+interface ProofSession {
   /** A fresh browser context, so one scenario cannot leak storage into the next. */
   openPage(): Promise<CriterionPage>;
   /** Screenshot the page; returns the file path. */
@@ -41,11 +38,9 @@ export async function startProofSession(opts: ProofOptions): Promise<ProofSessio
   let videoN = 0;
 
   return {
-    browser,
-    outDir: opts.outDir,
     async openPage() {
       const context = await browser.newContext({
-        viewport: opts.viewport ?? { width: 1280, height: 800 },
+        viewport: { width: 1280, height: 800 },
         ...(opts.video ? { recordVideo: { dir: path.join(opts.outDir, "video") } } : {}),
       });
       context.setDefaultTimeout(5000);

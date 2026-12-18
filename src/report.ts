@@ -1,8 +1,8 @@
 import type { RunResult } from "./types.js";
 import { overallVerdict } from "./types.js";
 
-export const PROVEN_LABEL = "DevDone proven";
-export const NOT_PROVEN_LABEL = "DevDone not proven";
+const PROVEN_LABEL = "DevDone proven";
+const NOT_PROVEN_LABEL = "DevDone not proven";
 
 const ICON: Record<string, string> = {
   pass: "✅",

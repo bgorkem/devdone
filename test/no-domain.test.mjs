@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
-import { MCP_TOOLS } from "../dist/tools.js";
 
 test("the CLI source has no finance-tracker field names or storage key", async () => {
   const files = await walk("src");
@@ -13,10 +12,6 @@ test("the CLI source has no finance-tracker field names or storage key", async (
     if (banned.test(text)) hits.push(file);
   }
   assert.deepEqual(hits, []);
-});
-
-test("the tool boundary is the six primitives and nothing is served as MCP yet", () => {
-  assert.deepEqual([...MCP_TOOLS], ["locate", "fill", "click", "read", "reload", "count"]);
 });
 
 async function walk(dir) {

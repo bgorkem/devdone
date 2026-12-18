@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { parseCriteria } from "../dist/parse-criteria.js";
-import { splitConjunctions } from "../dist/mapper.js";
+import { parseCriteria, splitConjunctions } from "../dist/parse-criteria.js";
 import { formatComment } from "../dist/report.js";
 import { commentOnPr } from "../dist/comment.js";
 import { overallVerdict } from "../dist/types.js";
@@ -57,7 +56,7 @@ Then the text "Saved" is visible
 });
 
 test("parses every reference step file and the mock criteria", async () => {
-  const expected = { 1: 2, 2: 3, 3: 3, 4: 2, 5: 3, 6: 3, 7: 3 };
+  const expected = { 1: 2, 2: 3, 3: 3, 4: 2, 5: 3 };
   for (const [n, count] of Object.entries(expected)) {
     const text = await readFile(`reference/finance-tracker/steps/step-${n}.md`, "utf8");
     assert.equal(parseCriteria(text).length, count, `step-${n}`);

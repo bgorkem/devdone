@@ -1,8 +1,10 @@
 # Reference app: Finance Tracker
 
-Example app for following DevDone stage by stage: a small personal finance tracker (Vite + React + TypeScript, plain CSS, `localStorage` from a later stage, no backend; amounts stored in GBP and optionally displayed in USD at a fixed demo rate).
+Example app for following DevDone stage by stage: a small personal finance tracker (Vite + React + TypeScript, plain CSS, `localStorage`, no backend). Amounts are stored and shown in GBP.
 
-Stages 1–4 are implemented in `src/`. Expenses stay in the browser after a reload. Clear all asks for Confirm clear, then removes them and sets the total to £0.00. Stages 5–7 are still acceptance criteria only, in `steps/`.
+Stages 1–5 are implemented in `src/`. Expenses stay in the browser after a reload. Clear all asks for Confirm clear, then removes them and sets the total to £0.00. The monthly chart draws one bar per month that has a dated expense. The chart does not print the amount on the bar. DevDone checks the month label or expense row the model names.
+
+The earlier category filter and GBP/USD toggle are not part of this plan.
 
 ## Run the shell
 
@@ -14,6 +16,7 @@ npm run dev
 The dev server is http://127.0.0.1:5173. From the repository root, after `npm run build`:
 
 ```bash
+export DEVDONE_MODEL_API_KEY=...
 node dist/cli.js verify --issue 2 --repo bgorkem/devdone --url http://127.0.0.1:5173
 ```
 
@@ -25,8 +28,8 @@ Issue [#2](https://github.com/bgorkem/devdone/issues/2) is the stage 1 spec. A p
 | 2 | Expense entry form with validation (implemented) | [steps/step-2.md](steps/step-2.md) |
 | 3 | Expense list with a running total (implemented) | [steps/step-3.md](steps/step-3.md) |
 | 4 | Persist expenses in `localStorage`, "Clear all" (implemented) | [steps/step-4.md](steps/step-4.md) |
-| 5 | Filter the list by category | [steps/step-5.md](steps/step-5.md) |
-| 6 | Bar chart of spending by category | [steps/step-6.md](steps/step-6.md) |
-| 7 | GBP/USD display toggle at a fixed demo rate | [steps/step-7.md](steps/step-7.md) |
+| 5 | Monthly bar chart (implemented) | [steps/step-5.md](steps/step-5.md) |
+
+Stage 5 is GitHub issue [#19](https://github.com/bgorkem/devdone/issues/19). After adding dated expenses, the chart should show a bar for each month. With no dated expenses, it shows "No spending yet".
 
 The mock app remains a separate way to try the CLI: [mock/README.md](../../mock/README.md).

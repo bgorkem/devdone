@@ -6,8 +6,7 @@
  *   npm run test:e2e
  */
 import { execFile, spawn } from "node:child_process";
-import { access, mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access } from "node:fs/promises";
 import path from "node:path";
 
 const financeDir = "reference/finance-tracker";
@@ -21,13 +20,9 @@ if (!process.env.DEVDONE_MODEL_API_KEY?.trim()) {
 
 const preview = await startApp();
 try {
-  const cacheDir = await mkdtemp(path.join(tmpdir(), "devdone-e2e-"));
-  const cache = path.join(cacheDir, "cache.json");
-  const cold = await devdone(cache, ".devdone/e2e-cold");
-  expectProven(cold, /Model calls: [1-9]\d*/, "the cold run did not call the model");
-  const warm = await devdone(cache, ".devdone/e2e-cache");
-  expectProven(warm, /Model calls: 0\b/, "the cache run still called the model");
-  console.log("Finance Tracker step 4 passed with the real model, then again from the cache.");
+  const result = await devdone(".devdone/e2e");
+  expectProven(result, /Model calls: [1-9]\d*/, "the run did not call the model");
+  console.log("Finance Tracker step 4 passed with the real model.");
 } finally {
   preview.kill("SIGTERM");
 }
@@ -45,10 +40,10 @@ async function startApp() {
   return child;
 }
 
-function devdone(cache, out) {
+function devdone(out) {
   return run(
     "node",
-    ["dist/cli.js", "verify", "--file", "reference/finance-tracker/steps/step-4.md", "--url", url, "--cache", cache, "--out", out],
+    ["dist/cli.js", "verify", "--file", "reference/finance-tracker/steps/step-4.md", "--url", url, "--out", out],
     process.cwd(),
   );
 }

@@ -9,7 +9,7 @@ test("retries a 500 and then reads the step", async () => {
     if (calls < 3) return new Response("no", { status: 500 });
     return new Response(
       JSON.stringify({
-        choices: [{ message: { content: '{"intent":"reload"}' } }],
+        choices: [{ message: { content: '{"op":"reload"}' } }],
         usage: { total_tokens: 12 },
       }),
       { status: 200, headers: { "Content-Type": "application/json" } },
@@ -22,10 +22,10 @@ test("retries a 500 and then reads the step", async () => {
     fetch,
     backoffMs: [0, 0],
   });
-  const res = await model.complete({ kind: "parse", clause: "when", text: "the page is reloaded" });
+  const res = await model.complete({ clause: "when", text: "the page is reloaded" });
   assert.equal(calls, 3);
   assert.equal(res.tokens, 12);
-  assert.equal(asStep(res.json, "when")?.intent, "reload");
+  assert.equal(asStep(res.json, "when")?.op, "reload");
 });
 
 test("does not retry invalid JSON", async () => {
@@ -41,7 +41,7 @@ test("does not retry invalid JSON", async () => {
     fetch,
     backoffMs: [0, 0],
   });
-  await assert.rejects(() => model.complete({ kind: "parse", clause: "when", text: "go" }), ModelFailure);
+  await assert.rejects(() => model.complete({ clause: "when", text: "go" }), ModelFailure);
   assert.equal(calls, 1);
 });
 
@@ -59,7 +59,7 @@ test("does not retry a client error and strips the key", async () => {
     backoffMs: [0, 0],
   });
   await assert.rejects(
-    () => model.complete({ kind: "parse", clause: "when", text: "go" }),
+    () => model.complete({ clause: "when", text: "go" }),
     (err) => {
       assert.ok(err instanceof ModelFailure);
       assert.equal(err.message.includes("secret-key"), false);
@@ -71,29 +71,23 @@ test("does not retry a client error and strips the key", async () => {
 });
 
 test("a schema miss is not a step", () => {
-  assert.equal(asStep({ intent: "add-item", item: { name: "widget" } }, "when"), null);
+  assert.equal(asStep({ op: "click", target: { name: "Save" } }, "when"), null);
+  assert.equal(asStep({ intent: "add-item", item: { name: "widget", value: 2 } }, "when"), null);
   assert.equal(asStep({ unresolved: true }, "when")?.unresolved, true);
 });
 
-test("a numeric string and a wrapped add-item still validate", () => {
+test("a wrapped check still validates", () => {
   const step = asStep(
-    { result: { intent: "add-item", item: { name: "red widgets", value: "2", unit: "item" } } },
-    "given",
+    { result: { op: "check", target: { role: "row" }, expect: "count", expected: "0" } },
+    "then",
   );
-  assert.equal(step?.intent, "add-item");
-  assert.equal(step?.item?.value, 2);
-  assert.equal(asStep({ intent: "row-count", expected: "0", target: { purpose: "list" } }, "then")?.expected, 0);
-  const kept = asStep({ unresolved: true, intent: "add-item", item: { name: "red widgets", value: 2 } }, "given");
-  assert.equal(kept?.intent, "add-item");
-  assert.equal(kept?.unresolved, undefined);
+  assert.equal(step?.op, "check");
+  assert.equal(step?.expected, 0);
 });
 
-test("a no-op or a clause-incompatible intent is rejected", () => {
-  assert.equal(asStep({ intent: "noop" }, "when"), null);
-  assert.equal(asStep({ intent: "click", target: { name: "Save" } }, "then"), null);
-  assert.equal(asStep({ intent: "add-item", item: { name: "widget", value: 2 } }, "then"), null);
-  assert.equal(asStep({ intent: "text-visible", expected: "Saved" }, "given"), null);
-  assert.equal(asStep({ intent: "reload" }, "when")?.intent, "reload");
-  assert.equal(asStep({ intent: "text-visible", expected: "Saved" }, "then")?.intent, "text-visible");
-  assert.equal(asStep({ intent: "click", target: { name: "Save" } }, "when")?.intent, "click");
+test("Then cannot click, and a check needs the element the model named", () => {
+  assert.equal(asStep({ op: "click", target: { role: "button", name: "Save" } }, "then"), null);
+  assert.equal(asStep({ op: "check", target: { text: "Saved" }, expect: "visible" }, "given")?.op, "check");
+  assert.equal(asStep({ op: "reload" }, "when")?.op, "reload");
+  assert.equal(asStep({ op: "fill", target: { role: "textbox", name: "Email" }, value: "a@b.c" }, "when")?.value, "a@b.c");
 });

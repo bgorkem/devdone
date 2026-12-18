@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { test } from "node:test";
 
-test("the mock signup criteria pass on the generic rules", { timeout: 120000 }, async () => {
+test("verify exits when DEVDONE_MODEL_API_KEY is missing", { timeout: 120000 }, async () => {
   const cli = await runNode([
     "dist/cli.js",
     "verify",
@@ -12,13 +10,11 @@ test("the mock signup criteria pass on the generic rules", { timeout: 120000 }, 
     "mock/criteria.md",
     "--url",
     "mock/index.html",
-    "--cache",
-    path.join(tmpdir(), "devdone-mock-cache.json"),
     "--out",
     ".devdone/mock",
   ]);
-  assert.equal(cli.code, 0, cli.stderr + cli.stdout);
-  assert.match(cli.stdout, /DevDone proven/);
+  assert.equal(cli.code, 1, cli.stderr + cli.stdout);
+  assert.match(cli.stderr, /verify needs DEVDONE_MODEL_API_KEY/);
 });
 
 function runNode(args) {

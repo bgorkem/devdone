@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { parseCriteria } from "./parse-criteria.js";
 import { readIssueBody, linkedIssueForPr } from "./github.js";
-import { agentMapper } from "./agent.js";
-import { loadCache } from "./cache.js";
+import { agent } from "./agent.js";
 import { budgetFromEnv, modelFromEnv, Budget } from "./model.js";
 import { startProofSession } from "./capture.js";
 import { hideOverlay } from "./overlay.js";
@@ -20,14 +19,12 @@ const VERSION = "0.1.0";
 const HELP = `devdone ${VERSION} — prove a PR meets its acceptance criteria
 
 Usage:
-  devdone parse  --file <criteria.md> | --issue <n> [--repo <owner/name>]
   devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app>
-                 [--out <dir>] [--video] [--headed] [--delay <ms>] [--cache <file>]
+                 [--out <dir>] [--video] [--headed] [--delay <ms>]
                  [--repo <owner/name>] [--pr <n>] [--post]
   devdone --help | --version
 
 Commands:
-  parse     Print the Given/When/Then criteria found in the source, as JSON.
   verify    Open the app in Chromium, check each criterion, save a screenshot
             per criterion (and a video with --video), write verdict.md and
             verdict.json to the output dir, and print the PR comment.
@@ -48,14 +45,13 @@ Output:
       --headed         Show the browser window (default: headless).
       --delay <ms>     Pause this many milliseconds between steps and criteria,
                        so a headed or recorded run is easy to follow. Default: 0.
-      --cache <file>   Control-discovery cache. Default: .devdone/cache.json.
-                       A hit replays tools and does not call the model.
 
-Model (optional; the key is never printed):
-  DEVDONE_MODEL_API_KEY        Secret for an OpenAI-compatible chat API.
+Model (required; set these in the environment, not as CLI arguments):
+  DEVDONE_MODEL_API_KEY        Required secret for an OpenAI-compatible chat API.
+                               The key is never printed. Missing key exits 1.
   DEVDONE_MODEL_BASE_URL       Default https://api.openai.com/v1.
   DEVDONE_MODEL                Default gpt-4o-mini.
-  DEVDONE_MODEL_BUDGET_TOKENS  Default 8000. Further steps fall back to rules.
+  DEVDONE_MODEL_BUDGET_TOKENS  Default 32000. Further steps stay unmapped.
 
 GitHub:
       --repo <owner/name>  Repository for --issue/--pr. Default: current repo.
@@ -87,7 +83,6 @@ async function main(argv: string[]): Promise<number> {
         video: { type: "boolean", default: false },
         headed: { type: "boolean", default: false },
         delay: { type: "string", default: "0" },
-        cache: { type: "string" },
         post: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
         version: { type: "boolean", short: "v", default: false },
@@ -108,7 +103,7 @@ async function main(argv: string[]): Promise<number> {
     return values.help ? 0 : 1;
   }
   if (positionals.length > 1) throw new UsageError(`Unexpected argument: ${positionals[1]}`);
-  if (command !== "parse" && command !== "verify") throw new UsageError(`Unknown command: ${command}`);
+  if (command !== "verify") throw new UsageError(`Unknown command: ${command}`);
 
   const pr = numberOpt(values.pr, "--pr");
   let issue = numberOpt(values.issue, "--issue");
@@ -124,14 +119,6 @@ async function main(argv: string[]): Promise<number> {
     return { text: await readIssueBody(issue, values.repo), source: `issue #${issue}` };
   }
 
-  if (command === "parse") {
-    const { text } = await loadCriteriaText();
-    const criteria = parseCriteria(text);
-    console.log(JSON.stringify(criteria, null, 2));
-    return criteria.length ? 0 : 2;
-  }
-
-  // verify
   if (!values.url) throw new UsageError("verify needs --url <app> (a URL, or a path to a local .html file).");
   if (values.post && pr === undefined) throw new UsageError("--post needs --pr <n>.");
   const url = toAppUrl(values.url);
@@ -144,9 +131,8 @@ async function main(argv: string[]): Promise<number> {
 
   const delayMs = delayOpt(values.delay);
   const outDir = path.resolve(values.out!);
-  const cachePath = path.resolve(values.cache ?? ".devdone/cache.json");
-  const cache = await loadCache(cachePath);
   const model = modelFromEnv();
+  if (!model) throw new UsageError("verify needs DEVDONE_MODEL_API_KEY.");
   const budget = new Budget(budgetFromEnv());
   const startedAt = new Date().toISOString();
   const session = await startProofSession({ outDir, video: values.video!, headed: values.headed! });
@@ -158,7 +144,7 @@ async function main(argv: string[]): Promise<number> {
       const opened = await session.openPage();
       let result: CriterionResult;
       try {
-        result = await agentMapper.run(opened.page, { url, delayMs, model, budget, cache, cachePath }, c);
+        result = await agent.prove(opened.page, { url, delayMs, model, budget }, c);
       } catch (err) {
         result = { criterion: c, steps:c.steps.map(s => ({...s, status:"blocked"})),
           verdict: "error", detail: (err as Error).message.split("\n")[0] };
@@ -186,12 +172,6 @@ async function main(argv: string[]): Promise<number> {
     path.join(outDir, "verdict.json"),
     JSON.stringify({ verdict: overall, proven: overall === "pass", source, ...run }, null, 2) + "\n",
   );
-  try {
-    await copyFile(cachePath, path.join(outDir, "cache.json"));
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-  }
-
   const passed = results.filter((r) => r.verdict === "pass").length;
   console.log(`\n${overall === "pass" ? "DevDone proven" : "DevDone not proven"}: ${passed}/${results.length} criteria passed (${overall}).`);
   console.log(`Model calls: ${modelCalls}`);
