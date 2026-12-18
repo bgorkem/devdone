@@ -2,7 +2,7 @@
 
 Example app for following DevDone stage by stage: a small personal finance tracker (Vite + React + TypeScript, plain CSS, `localStorage` from a later stage, no backend; amounts stored in GBP and optionally displayed in USD at a fixed demo rate).
 
-Stage 1, the app shell, and stage 2, the expense form, are implemented in `src/`. The form has amount, category, date, an optional note, and Add expense. An empty or zero amount shows an error. A valid entry shows a confirmation and clears the form. The expenses panel stays empty. Stages 3–7 are still acceptance criteria only, in `steps/`.
+Stages 1–3 are implemented in `src/`. The form adds an expense to a table, and the panel shows each row as `£20.00, Food` plus a `Total £20.00` line. A note entered with the expense appears on that row. Stages 4–7 are still acceptance criteria only, in `steps/`.
 
 ## Run the shell
 
@@ -23,7 +23,7 @@ Issue [#2](https://github.com/bgorkem/devdone/issues/2) is the stage 1 spec. A p
 |---|---|---|
 | 1 | App shell: "Finance Tracker" heading and empty "Expenses" area (implemented) | [steps/step-1.md](steps/step-1.md) |
 | 2 | Expense entry form with validation (implemented) | [steps/step-2.md](steps/step-2.md) |
-| 3 | Expense list with a running total | [steps/step-3.md](steps/step-3.md) |
+| 3 | Expense list with a running total (implemented) | [steps/step-3.md](steps/step-3.md) |
 | 4 | Persist expenses in `localStorage`, "Clear all" | [steps/step-4.md](steps/step-4.md) |
 | 5 | Filter the list by category | [steps/step-5.md](steps/step-5.md) |
 | 6 | Bar chart of spending by category | [steps/step-6.md](steps/step-6.md) |

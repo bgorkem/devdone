@@ -107,3 +107,18 @@ h1 {
   font-size: 1.05rem;
   font-weight: 650;
 }
+
+.expenses table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.expenses td {
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.expenses .total {
+  margin: 0.9rem 0 0;
+  font-weight: 700;
+}

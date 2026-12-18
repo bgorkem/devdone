@@ -91,6 +91,13 @@ const RULES: Rule[] = [
     },
   },
 
+  // Before the generic "X is empty" field rule, which would treat "list" as a field name.
+  {
+    clause: "any",
+    pattern: /^(?:the |an )?list is empty$|^an empty list$/i,
+    async run() {},
+  },
+
   // ---- filling fields ----
   // Given the Name field is empty
   {
@@ -130,6 +137,26 @@ const RULES: Rule[] = [
     pattern: new RegExp(`^(?:I |the user )?select(?:s)? ${Q} (?:in|from|for) (?:the )?${NAME}(?: filter| dropdown| field)?$`, "i"),
     async run(page, _ctx, m) {
       await field(page, m[2]!.trim()).selectOption({ label: m[1]! });
+    },
+  },
+  {
+    clause: "any",
+    pattern: /^£(\d+(?:\.\d{1,2})?) ([A-Za-z][A-Za-z ]*?) (?:is|was) added$/i,
+    async run(page, _ctx, m) {
+      await field(page, "Amount").fill(m[1]!);
+      await field(page, "Category").fill(m[2]!.trim());
+      const date = page.getByLabel(/^\s*date/i).first();
+      if ((await date.inputValue()) === "") await date.fill("2026-12-18");
+      await button(page, "Add expense").click();
+    },
+  },
+  {
+    clause: "then",
+    pattern: /^the list shows (\d+) rows?$/i,
+    async run(page, _ctx, m) {
+      const expected = Number(m[1]);
+      const count = await page.locator("table tbody tr").count();
+      if (count !== expected) throw new AssertionFailed(`the list shows ${count} rows, not ${expected}`);
     },
   },
 
