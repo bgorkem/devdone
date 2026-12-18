@@ -30,7 +30,9 @@ export function field(page: Page, name: string): Locator {
     .or(page.getByRole("spinbutton", { name: re }))
     .or(page.getByRole("searchbox", { name: re }))
     .or(page.getByRole("slider", { name: re }));
-  return named.or(page.getByPlaceholder(re)).filter({visible:true});
+  // Native controls such as file inputs have no textbox role. Keep label lookup
+  // as a fallback; role matching stays first so a filled textarea remains unique.
+  return named.or(page.getByLabel(re)).or(page.getByPlaceholder(re)).filter({visible:true});
 }
 
 export function button(page: Page, name: string): Locator {

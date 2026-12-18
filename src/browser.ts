@@ -51,11 +51,12 @@ export function browserSession(page: Page) {
         case "hidden": return expectTextHidden(page, check.name);
         case "alert":
         case "status": {
-          const message = page.getByRole(check.kind);
-          await expectVisible(message, check.kind);
-          if (check.message && (await message.innerText()).trim() !== check.message) {
-            throw new AssertionFailed(`${check.kind} did not match "${check.message}"`);
-          }
+          const message = page.getByRole(check.kind)
+            .or(page.locator(check.kind === "alert" ? ".error" : ".confirmation"));
+          await expectVisible(
+            check.message ? message.filter({ hasText: check.message }) : message,
+            check.message ? `${check.kind} "${check.message}"` : check.kind,
+          );
           return;
         }
         case "region": {

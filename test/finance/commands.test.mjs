@@ -40,3 +40,18 @@ test("a filled Note textarea is still the unique Note field", async t => {
   assert.equal(result.verdict, "pass", result.detail);
   assert.equal(await page.getByRole("textbox", { name: "Note", exact: true }).inputValue(), "lunch");
 });
+
+test("a Given conjunction still fills each named field", async t => {
+  const {run, page} = await finance(t);
+  const result = await run('Given the amount is "20" and the category is "Food", then the form is visible.');
+  assert.equal(result.verdict, "pass", result.detail);
+  assert.equal(await page.getByRole("textbox", { name: "Amount", exact: true }).inputValue(), "20");
+  assert.equal(await page.getByRole("textbox", { name: "Category", exact: true }).inputValue(), "Food");
+});
+
+test("the Date field can be filled by its accessible name", async t => {
+  const {run, page} = await finance(t);
+  const result = await run('Given the date is "2026-12-18", then the form has a field "Date".');
+  assert.equal(result.verdict, "pass", result.detail);
+  assert.equal(await page.getByLabel("Date").inputValue(), "2026-12-18");
+});

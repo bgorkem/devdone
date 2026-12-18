@@ -10,7 +10,7 @@ import {
   type ControlRecord,
 } from "./cache.js";
 import { chooseControl, rankCandidates, type ControlCandidate, type DiscoverHint } from "./discover.js";
-import { mapRule } from "./mapper.js";
+import { mapRule, splitConjunctions } from "./mapper.js";
 import { asStep, Budget, chosenIndex, ModelFailure, type ModelClient, type StructuredStep } from "./model.js";
 import { AssertionFailed } from "./tools.js";
 import { browserSession, DiscoveryGap, type BrowserSession } from "./browser.js";
@@ -30,12 +30,18 @@ export interface RunContext {
 }
 
 async function runRulePiece(session: BrowserSession, clause: Clause, text: string) {
-  const command = mapRule(clause, text);
-  if (!command) return {status:"unmapped", detail:`no rule for ${clause} "${text}"`} as const;
-  if ("check" in command) await session.verify(command.check);
-  else {
-    if (clause === "then") throw new DiscoveryGap("cannot perform an action during verification");
-    await session.perform(command.action);
+  const whole = mapRule(clause, text);
+  const pieces = whole ? [text] : splitConjunctions(text);
+  const commands = pieces.map(piece => mapRule(clause, piece));
+  if (!commands.length || commands.some(command => !command)) {
+    return {status:"unmapped", detail:`no rule for ${clause} "${text}"`} as const;
+  }
+  for (const command of commands) {
+    if ("check" in command!) await session.verify(command!.check);
+    else {
+      if (clause === "then") throw new DiscoveryGap("cannot perform an action during verification");
+      await session.perform(command!.action);
+    }
   }
   return {status:"ok"} as const;
 }
