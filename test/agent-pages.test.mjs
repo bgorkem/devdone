@@ -129,6 +129,35 @@ test("a malformed cached step does not pass, and a Then action is not replayed",
   }
 });
 
+test("a cached step with no matching control is unmapped, not a failed assertion", async () => {
+  const [criterion] = parseCriteria('Given the page loads, when 2 widgets were added, then the text "Hello" is visible.');
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    await page.goto(hello);
+    const cache = emptyCache();
+    cache.entries.push({ domHash: await domHash(page), appVersion: null, controls: [] });
+    cache.scenarios = {
+      [criteriaKey(criterion.raw)]: {
+        pieces: {
+          [pieceKey("when", criterion.when[0])]: {
+            clause: "when",
+            intent: "add-item",
+            item: { name: "widgets", value: 2 },
+            fields: { value: { purpose: "value-field" }, name: { purpose: "name-field" } },
+            target: { purpose: "submit-add" },
+          },
+        },
+      },
+    };
+    const result = await agentMapper.run(page, { url: hello, cache, budget: new Budget(8000) }, criterion);
+    assert.equal(result.verdict, "unmapped", result.detail);
+    assert.match(result.detail ?? "", /control/);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a Then click from the model is not performed", async () => {
   const [criterion] = parseCriteria('Given the page loads, then the text "Hello" is visible.');
   const result = await run(hello, criterion, {

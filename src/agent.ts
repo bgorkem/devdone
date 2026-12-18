@@ -157,6 +157,9 @@ export const agentMapper: StepMapper = {
       if (err instanceof AssertionFailed) {
         return { criterion, verdict: "fail", detail: err.message, modelCalls: state.modelCalls };
       }
+      if (err instanceof DiscoveryGap) {
+        return { criterion, verdict: "unmapped", detail: err.message, modelCalls: state.modelCalls };
+      }
       const message = err instanceof Error ? err.message.split("\n")[0] ?? "error" : "error";
       return { criterion, verdict: "fail", detail: message, modelCalls: state.modelCalls };
     }
