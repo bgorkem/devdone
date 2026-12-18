@@ -15,6 +15,7 @@ function control(partial) {
     singleLineText: false,
     multiline: false,
     listLike: false,
+    inDialog: false,
     ...partial,
   };
 }

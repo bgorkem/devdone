@@ -14,6 +14,7 @@ import { mapRule, splitConjunctions } from "./mapper.js";
 import { asStep, Budget, chosenIndex, ModelFailure, type ModelClient, type StructuredStep } from "./model.js";
 import { AssertionFailed } from "./tools.js";
 import { browserSession, DiscoveryGap, type BrowserSession } from "./browser.js";
+import { ACTION_LIMIT, executeObservedAdd } from "./plan.js";
 import type { Criterion, CriterionResult, StepResult } from "./types.js";
 
 type Clause = "given" | "when" | "then";
@@ -27,6 +28,7 @@ export interface RunContext {
   cache?: CacheFile;
   cachePath?: string;
   appVersion?: string | null;
+  actionLimit?: number;
 }
 
 async function runRulePiece(session: BrowserSession, clause: Clause, text: string) {
@@ -57,6 +59,7 @@ interface RunState {
   modelCalls: number;
   rediscovered: string[];
   dirty: boolean;
+  actionsLeft: number;
 }
 
 /**
@@ -110,6 +113,7 @@ export const agentMapper = {
       modelCalls: 0,
       rediscovered: [],
       dirty: dropped > 0,
+      actionsLeft: ctx.actionLimit ?? ACTION_LIMIT,
     };
     if (!ctx.budget) ctx.budget = new Budget(8000);
     const budget = ctx.budget;
@@ -250,16 +254,15 @@ async function executeStep(page: BrowserSession, ctx: RunContext, state: RunStat
     return;
   }
   if (step.intent === "add-item") {
-    const value = step.item?.value;
-    if (typeof value !== "number") throw new DiscoveryGap("add-item needs a numeric value");
-    const valueControl = await resolveControl(page, ctx, state, step.fields?.value?.purpose ?? "value-field", "numeric");
-    await page.perform({kind:"fill", target:valueControl, value:String(value)});
-    if (step.item?.name) {
-      const nameControl = await resolveControl(page, ctx, state, step.fields?.name?.purpose ?? "name-field", "text");
-      await page.perform({kind:"fill", target:nameControl, value:step.item.name});
-    }
-    const submit = await resolveControl(page, ctx, state, step.target?.purpose ?? "submit-add", "submit");
-    await page.perform({kind:"click", target:submit});
+    await executeObservedAdd(
+      page,
+      step,
+      (purpose, hint) => resolveControl(page, ctx, state, purpose, hint),
+      {
+        get left() { return state.actionsLeft; },
+        set left(value: number) { state.actionsLeft = value; },
+      },
+    );
     return;
   }
   throw new DiscoveryGap(`not an action: ${step.intent}`);

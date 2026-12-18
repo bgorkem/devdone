@@ -14,6 +14,7 @@ export interface ControlCandidate {
   singleLineText: boolean;
   multiline: boolean;
   listLike: boolean;
+  inDialog: boolean;
 }
 
 export type DiscoverHint = "numeric" | "text" | "submit" | "list" | "button" | "any";
@@ -26,6 +27,7 @@ export async function listControls(page: Page): Promise<ControlCandidate[]> {
     for (const el of els) {
       if (!(el instanceof HTMLElement)) continue;
       if (el.id === "__devdone_step_overlay") continue;
+      if (!el.checkVisibility({ visibilityProperty: true })) continue;
       const tag = el.tagName.toLowerCase();
       const inputType = el instanceof HTMLInputElement ? el.type : "";
       const buttonType = el instanceof HTMLButtonElement ? el.type : "";
@@ -70,6 +72,7 @@ export async function listControls(page: Page): Promise<ControlCandidate[]> {
           !["hidden", "submit", "button", "checkbox", "radio", "file", "image", "range"].includes(inputType),
         multiline: tag === "textarea",
         listLike: tag === "table" || tag === "ul" || tag === "ol" || role === "list" || role === "grid" || role === "table",
+        inDialog: Boolean(el.closest("dialog[open], [role='dialog'], [role='alertdialog']")),
       });
     }
     return out;
