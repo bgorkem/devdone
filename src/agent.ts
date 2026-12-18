@@ -23,14 +23,12 @@ import {
   AssertionFailed,
   click,
   clickNamed,
-  count,
-  expectTextVisible,
   fill,
   locate,
   openApp,
-  read,
   reload,
 } from "./tools.js";
+import { verifySource } from "./verify.js";
 import type { CriterionResult } from "./types.js";
 
 type Clause = "given" | "when" | "then";
@@ -120,6 +118,14 @@ export const agentMapper: StepMapper = {
           const parts = pieces.length > 0 ? pieces : [text];
           for (const piece of parts) {
             if (ctx.overlay !== false) await setOverlay(page, shorten(criterion.raw), clauseName(clause));
+            // Neither a cached step nor a model translation may weaken the source assertion.
+            if (clause === "then") {
+              const check = await verifySource(page, piece) ?? await runRulePiece(page, ctx, clause, piece);
+              if (check.status !== "ok") {
+                return { criterion, verdict: check.status, detail: check.detail, modelCalls: state.modelCalls };
+              }
+              continue;
+            }
             const cached = playableStep(scenario?.pieces[pieceKey(clause, piece)], clause);
             if (cached) {
               const previous = state.allowModel;
@@ -272,29 +278,7 @@ async function executeStep(page: Page, ctx: RunContext, state: RunState, step: S
     await click(locate(page, submit));
     return;
   }
-  if (step.intent === "text-visible") {
-    await expectTextVisible(page, String(step.expected ?? ""));
-    return;
-  }
-  if (step.intent === "number-equals") {
-    const purpose = step.target?.purpose;
-    const text = purpose ? await read(page, locate(page, await resolveControl(page, ctx, state, purpose, "any"))) : await read(page);
-    const expected = Number(step.expected);
-    if (!numbersIn(text).includes(expected)) throw new AssertionFailed(`read ${JSON.stringify(text)}, not ${expected}`);
-    return;
-  }
-  if (step.intent === "row-count") {
-    const list = await resolveControl(page, ctx, state, step.target?.purpose ?? "list", "list");
-    const found = await count(locate(page, list));
-    if (found !== Number(step.expected)) throw new AssertionFailed(`row count is ${found}, not ${step.expected}`);
-    return;
-  }
-  if (step.intent === "row-contains") {
-    const list = await resolveControl(page, ctx, state, step.target?.purpose ?? "list", "list");
-    const text = await read(page, locate(page, list));
-    const expected = String(step.expected ?? "");
-    if (!text.includes(expected)) throw new AssertionFailed(`"${expected}" is not in the list`);
-  }
+  throw new DiscoveryGap(`not an action: ${step.intent}`);
 }
 
 async function resolveControl(
@@ -344,15 +328,6 @@ function rememberControl(state: RunState, purpose: string, candidate: ControlCan
   state.entry.controls.push(record);
   state.dirty = true;
   return record;
-}
-
-function numbersIn(text: string): number[] {
-  const found: number[] = [];
-  for (const match of text.matchAll(/-?\d+(?:\.\d+)?/g)) {
-    const value = Number(match[0]);
-    if (Number.isFinite(value)) found.push(value);
-  }
-  return found;
 }
 
 function clauseName(clause: Clause): string {

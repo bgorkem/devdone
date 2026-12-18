@@ -94,33 +94,38 @@ export async function openApp(page: Page, url: string): Promise<void> {
 }
 
 export async function count(locator: Locator): Promise<number> {
-  const tag = await locator.evaluate((el) => el.tagName.toLowerCase()).catch(() => "");
-  if (tag === "ul" || tag === "ol") return locator.locator(":scope > li").count();
-  if (await locator.locator("tbody").count()) return locator.locator("tbody tr").count();
-  const rows = locator.locator("[role='row']");
-  if (await rows.count()) return rows.count();
-  return locator.locator("tr").count();
+  // An empty table can have zero height. Require a real, rendered collection,
+  // and count in the same snapshot so detachment cannot turn into zero.
+  const result = await locator.evaluateAll(elements => {
+    const [el] = elements;
+    if (elements.length !== 1 || !el || !el.checkVisibility({visibilityProperty:true}) ||
+        el.closest('[aria-busy="true"]') || !el.getBoundingClientRect().width) return null;
+    if (el.matches("table") && !el.querySelector(":scope > tbody")) return null;
+    const selector = el.matches("ul, ol, [role=list]")
+      ? ":scope > li, :scope > [role=listitem]"
+      : ":scope > tbody > tr, :scope > [role=row], :scope > [role=rowgroup] > [role=row]";
+    const records = el.querySelectorAll(selector);
+    return Array.from(records).filter(row => row.checkVisibility({visibilityProperty:true})).length;
+  });
+  if (result === null) throw new AssertionFailed("no unique, rendered collection to count");
+  return result;
 }
 
 export async function expectVisible(locator: Locator, what: string): Promise<void> {
   try {
-    await locator.first().waitFor({ state: "visible", timeout: TIMEOUT });
+    await locator.waitFor({ state: "visible", timeout: TIMEOUT });
   } catch {
-    throw new AssertionFailed(`${what} is not visible`);
+    throw new AssertionFailed(`${what} is not visible or ambiguous`);
   }
 }
 
 export async function expectTextVisible(page: Page, text: string): Promise<void> {
-  const all = await page.getByText(text, { exact: false }).all();
-  for (const loc of all) {
-    if (await insideOverlay(loc)) continue;
-    if (await loc.isVisible().catch(() => false)) return;
-  }
-  throw new AssertionFailed(`"${text}" is not visible`);
+  const match = page.locator("body").getByText(text, { exact: true }).filter({visible:true});
+  await expectVisible(match.first(), `"${text}"`);
 }
 
 export async function expectTextHidden(page: Page, text: string): Promise<void> {
-  const all = await page.getByText(text, { exact: false }).all();
+  const all = await page.getByText(text, { exact: true }).all();
   for (const loc of all) {
     if (await insideOverlay(loc)) continue;
     if (await loc.isVisible().catch(() => false)) {

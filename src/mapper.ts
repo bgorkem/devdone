@@ -3,6 +3,7 @@ import type { Page } from "playwright";
 import type { CacheFile } from "./cache.js";
 import type { Budget, ModelClient } from "./model.js";
 import { setOverlay } from "./overlay.js";
+import { checkCleared } from "./verify.js";
 import {
   AssertionFailed,
   button,
@@ -11,6 +12,7 @@ import {
   expectVisible,
   field,
   reload,
+  count,
 } from "./tools.js";
 
 /**
@@ -62,14 +64,21 @@ const NAME = '([^"]+?)'; // a field name: no quotes, so "and" joins are not swal
 const RULES: Rule[] = [
   // ---- setup / no-ops ----
   {
-    clause: "any",
-    pattern: /^(the )?(app|page|form) (is |are )?(opened|shown|loaded|open)$|^(the )?page loads$/i,
+    clause: ["given", "when"],
+    pattern: /^(the )?(app|page) (is |are )?(opened|shown|loaded|open)$|^(the )?page loads$/i,
     async run() {},
+  },
+  {
+    clause: ["given", "then"],
+    pattern: /^(the )?form (is )?(opened|shown|loaded|open|visible)$/i,
+    async run(page) {
+      await expectVisible(page.locator("form:visible"), "one visible form");
+    },
   },
 
   // ---- navigation ----
   {
-    clause: "any",
+    clause: ["given", "when"],
     pattern: /^(the )?page (is reloaded|reloads)$/i,
     async run(page) {
       await reload(page);
@@ -177,19 +186,19 @@ const RULES: Rule[] = [
     clause: "then",
     pattern: /^(?:an? )?(?:empty )?(?:area|section|region|panel) labelled "([^"]+)" is (?:visible|shown)$/i,
     async run(page, _ctx, m) {
-      const region = page.getByRole("region", { name: m[1]! }).or(page.getByRole("heading", { name: m[1]!, exact: true }));
+      const region = page.getByRole("region", { name: m[1]!, exact: true });
       await expectVisible(region, `area labelled "${m[1]}"`);
+      if (/\bempty\b/i.test(m[0].split('"')[0]!)) {
+        const list = region.getByRole("table").or(region.getByRole("list")).or(region.getByRole("grid"));
+        if (await count(list)) throw new AssertionFailed("area has visible rows");
+      }
     },
   },
   {
     clause: "then",
     pattern: /^(?:the )?form (?:is cleared|clears|is reset)$/i,
     async run(page) {
-      const inputs = page.locator("form input:not([type=submit]):not([type=button]), form textarea");
-      for (const el of await inputs.all()) {
-        const v = await el.inputValue();
-        if (v !== "") throw new AssertionFailed(`form is not cleared (a field still contains "${v}")`);
-      }
+      await checkCleared(page.locator("form:visible"));
     },
   },
 ];
