@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { artifactMarkdown, artifactName, commentBody, criteriaMode } from "../.github/scripts/devdone-report.mjs";
+import { artifactMarkdown, artifactName, commentBody, criteriaMode, priorVersions } from "../.github/scripts/devdone-report.mjs";
 
 const doc = {
   verdict: "pass",
@@ -39,10 +39,18 @@ test("artifact table puts the screenshot before the verdict", () => {
   ]);
 });
 
-test("each run keeps its own artifact name", () => {
-  assert.equal(artifactName("pass", "a4bc2bd794cb5e428c5fccdfeda7908a19e6d205"), "DevDone pass a4bc2bd");
-  assert.equal(artifactName("fail", "a8b543d3a67e38c1d47caee3d0025f059fd98c94"), "DevDone fail a8b543d");
-  assert.equal(artifactName("unmapped", "abc1234"), "DevDone fail abc1234");
+test("runs share one artifact name and replay older reports only once", () => {
+  assert.equal(artifactName(), "DevDone");
+  const older = [
+    { name: "DevDone pass 41669a0", commit_oid: "41669a0", created_at: "2026-12-18T10:26:00Z", body: "## DevDone proven" },
+    { name: "DevDone fail 71b8969", commit_oid: "71b8969", created_at: "2026-12-18T10:24:00Z", body: "## DevDone not proven" },
+    { name: "DevDone not proven", commit_oid: null, created_at: "2026-12-18T10:30:00Z", body: "## DevDone not proven" },
+  ];
+  assert.deepEqual(
+    priorVersions(older).map((art) => art.name),
+    ["DevDone fail 71b8969", "DevDone pass 41669a0"],
+  );
+  assert.deepEqual(priorVersions([...older, { name: "DevDone", commit_oid: "d8c2b47", body: "## DevDone proven" }]), []);
 });
 
 test("comment keeps the verdict and a stable marker", () => {

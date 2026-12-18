@@ -18,14 +18,28 @@ const ICON = {
 
 const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i;
 
+/** One artifact per pull request. Each run adds a version. */
+export const ARTIFACT_NAME = "DevDone";
+
+export function artifactName() {
+  return ARTIFACT_NAME;
+}
+
 /**
- * A new artifact name for every run, so a failing result and a later
- * passing result both stay in the pull request's artifacts list.
+ * Older commit-linked reports to replay as versions of `DevDone`, oldest first.
+ * Once `DevDone` exists, nothing is replayed.
  */
-export function artifactName(verdict, sha) {
-  const outcome = verdict === "pass" ? "pass" : "fail";
-  const short = String(sha ?? "").replace(/[^a-f0-9]/gi, "").slice(0, 7) || "unknown";
-  return `DevDone ${outcome} ${short}`;
+export function priorVersions(artifacts) {
+  const list = Array.isArray(artifacts) ? artifacts : [];
+  if (list.some((art) => art?.name === ARTIFACT_NAME)) return [];
+  return list
+    .filter(
+      (art) =>
+        art?.commit_oid &&
+        art.name !== ARTIFACT_NAME &&
+        String(art.body ?? "").startsWith("## DevDone"),
+    )
+    .sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
 }
 
 /** `pr` when the pull request closes an issue, otherwise `file`. */
