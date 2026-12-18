@@ -1,5 +1,5 @@
 import type { Page } from "playwright";
-import { asStep, Budget, ModelFailure, type ModelClient, type StructuredStep } from "./model.js";
+import { asStep, Budget, DEFAULT_BUDGET_TOKENS, ModelFailure, type ModelClient, type StructuredStep } from "./model.js";
 import { AssertionFailed, browserSession, DiscoveryGap, type BrowserSession } from "./browser.js";
 import type { Criterion, CriterionResult, StepResult } from "./types.js";
 
@@ -37,7 +37,7 @@ export const agent = {
       return { criterion, steps, verdict: "unmapped", detail };
     }
 
-    if (!ctx.budget) ctx.budget = new Budget(8000);
+    if (!ctx.budget) ctx.budget = new Budget(DEFAULT_BUDGET_TOKENS);
     const budget = ctx.budget;
     let modelCalls = 0;
 

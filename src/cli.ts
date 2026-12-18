@@ -51,7 +51,7 @@ Model (required; set these in the environment, not as CLI arguments):
                                The key is never printed. Missing key exits 1.
   DEVDONE_MODEL_BASE_URL       Default https://api.openai.com/v1.
   DEVDONE_MODEL                Default gpt-4o-mini.
-  DEVDONE_MODEL_BUDGET_TOKENS  Default 8000. Further steps stay unmapped.
+  DEVDONE_MODEL_BUDGET_TOKENS  Default 32000. Further steps stay unmapped.
 
 GitHub:
       --repo <owner/name>  Repository for --issue/--pr. Default: current repo.

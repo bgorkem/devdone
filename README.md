@@ -54,13 +54,13 @@ Set these as environment variables in the shell, or as repository secrets and va
 | `DEVDONE_MODEL_API_KEY` | Required secret for an OpenAI-compatible chat completions API. |
 | `DEVDONE_MODEL_BASE_URL` | API root. Default `https://api.openai.com/v1`. |
 | `DEVDONE_MODEL` | Model name. Default `gpt-4o-mini`. |
-| `DEVDONE_MODEL_BUDGET_TOKENS` | Token budget for the run. Default `8000`. After the budget is spent, remaining clauses stay `unmapped`. |
+| `DEVDONE_MODEL_BUDGET_TOKENS` | Token budget for the run. Default `32000`. After the budget is spent, remaining clauses stay `unmapped`. |
 
 ```bash
 export DEVDONE_MODEL_API_KEY=...          # never commit this
 export DEVDONE_MODEL_BASE_URL=https://api.openai.com/v1
 export DEVDONE_MODEL=gpt-4o-mini
-export DEVDONE_MODEL_BUDGET_TOKENS=8000
+export DEVDONE_MODEL_BUDGET_TOKENS=32000
 
 node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
 ```

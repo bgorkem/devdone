@@ -98,6 +98,6 @@ These were open in the design. The implementation uses the following:
 2. Version 1 has no cache. Each clause is sent to the model with the current page.
 3. Two visible elements with the same role and name are unmapped. The CLI clicks neither.
 4. There is no phrase-rule fallback. A missing key exits 1. A spent budget, a timeout, or invalid JSON leaves the step unmapped.
-5. `DEVDONE_MODEL_BUDGET_TOKENS` defaults to 8000. Past the budget, remaining clauses stay unmapped.
+5. `DEVDONE_MODEL_BUDGET_TOKENS` defaults to 32000. Past the budget, remaining clauses stay unmapped.
 6. Step 4 (`reference/finance-tracker/steps/step-4.md`, issue 9) remains the persistence acceptance run. Step 5 (`reference/finance-tracker/steps/step-5.md`, issue 19) is the monthly chart. The CLI source has no finance-tracker field names and no bar reader.
 7. Then is a model check of the element the model named. The CLI does not rewrite that check from the sentence.

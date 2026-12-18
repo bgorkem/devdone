@@ -161,11 +161,13 @@ export function modelFromEnv(env: NodeJS.ProcessEnv = process.env): ModelClient 
   });
 }
 
+export const DEFAULT_BUDGET_TOKENS = 32000;
+
 export function budgetFromEnv(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.DEVDONE_MODEL_BUDGET_TOKENS?.trim();
-  if (!raw) return 8000;
+  if (!raw) return DEFAULT_BUDGET_TOKENS;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0) return 8000;
+  if (!Number.isFinite(n) || n < 0) return DEFAULT_BUDGET_TOKENS;
   return n;
 }
 
