@@ -43,12 +43,12 @@ export function locate(page: Page, control: LocatedControl): Locator {
   if (control.listLike) {
     if (control.tag === "ul" || control.tag === "ol" || control.role === "list") {
       return control.name
-        ? page.getByRole("list", { name: control.name, exact: true }).first()
-        : page.locator("ul, ol, [role='list']").first();
+        ? page.getByRole("list", { name: control.name, exact: true })
+        : page.locator(control.tag === "ol" ? "ol" : control.tag === "ul" ? "ul" : "[role='list']");
     }
     return control.name
-      ? page.getByRole("table", { name: control.name, exact: true }).first()
-      : page.locator("table, [role='table'], [role='grid']").first();
+      ? page.getByRole("table", { name: control.name, exact: true })
+      : page.locator(control.tag === "table" ? "table" : "[role='table'], [role='grid']");
   }
   const role = control.role === "combobox" || control.role === "button" || control.role === "textbox" ? control.role : "textbox";
   return page.getByRole(role, { name: control.name, exact: true });

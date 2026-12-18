@@ -14,6 +14,7 @@ import { count } from "../dist/tools.js";
 const hello = pathToFileURL(path.resolve("test/fixtures/hello.html")).href;
 const twoFields = pathToFileURL(path.resolve("test/fixtures/two-fields.html")).href;
 const note = pathToFileURL(path.resolve("test/fixtures/note.html")).href;
+const twoLists = pathToFileURL(path.resolve("test/fixtures/two-lists.html")).href;
 
 async function run(url, criterion, ctx) {
   const browser = await chromium.launch({ headless: true });
@@ -274,6 +275,50 @@ test("a stale control hint is revalidated against the live page", async () => {
     assert.equal(result.modelCalls ?? 0, 0);
     assert.match(result.detail ?? "", /rediscovered: submit-add/);
     assert.equal(cache.entries[0].controls.find((control) => control.purpose === "submit-add")?.inputType, "submit");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a cached unnamed list hint cannot bind a different collection", async () => {
+  const [criterion] = parseCriteria(
+    'Given the page loads, when the form is submitted, then the text "Hello" is visible.',
+  );
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    await page.goto(twoLists);
+    const cache = emptyCache();
+    cache.entries.push({
+      domHash: await domHash(page),
+      appVersion: null,
+      controls: [
+        {
+          purpose: "list",
+          role: "list",
+          label: "",
+          name: "",
+          inputType: "",
+          tag: "ul",
+          listLike: true,
+          selector: { by: "role", role: "list", name: "" },
+        },
+      ],
+    });
+    cache.scenarios = {
+      [criteriaKey(criterion.raw)]: {
+        pieces: {
+          [pieceKey("when", criterion.when[0])]: {
+            clause: "when",
+            intent: "click",
+            target: { purpose: "list" },
+          },
+        },
+      },
+    };
+    const result = await agentMapper.run(page, { url: twoLists, cache, overlay: false, budget: new Budget(8000) }, criterion);
+    assert.notEqual(result.verdict, "pass", result.detail);
+    assert.equal(await page.locator("ol li").count(), 1);
   } finally {
     await browser.close();
   }

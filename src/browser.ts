@@ -21,7 +21,13 @@ export function browserSession(page: Page) {
     dialogOpen: () => page.locator("dialog[open], [role='dialog'], [role='alertdialog']").filter({visible:true}).count().then(n => n > 0),
     bound: async (control: ControlRecord) => await locate(page, control).count() === 1,
     hintValid: async (control: ControlRecord) => {
-      if (await locate(page, control).count() !== 1) return false;
+      const locator = locate(page, control);
+      if (await locator.count() !== 1) return false;
+      const live = await locator.evaluate((el) => ({
+        tag: el.tagName.toLowerCase(),
+        role: el.getAttribute("role") ?? "",
+      }));
+      if (live.tag !== control.tag) return false;
       const matches = (await listControls(page)).filter((candidate) =>
         candidate.role === control.role &&
         candidate.name === control.name &&
