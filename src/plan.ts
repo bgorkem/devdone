@@ -37,27 +37,34 @@ export async function executeObservedAdd(
   take();
   const submit = await bind(step.target?.purpose ?? "submit-add", "submit");
   await page.perform({ kind: "click", target: submit });
-
-  await page.delay(50);
-  const revealed = (await page.observe()).filter(
-    (control) => control.role === "button" && control.name && !beforeButtons.has(control.name),
-  );
-  if (revealed.length > 1) throw new DiscoveryGap("ambiguous control for revealed action");
-  if (revealed.length === 1) {
-    take();
-    await page.perform({ kind: "click", target: revealed[0]!.name });
-  }
-
-  await waitForItem(page, String(value), step.item?.name);
+  await waitForItem(page, String(value), step.item?.name, beforeButtons, take);
 }
 
 function buttonNames(controls: { role: string; name: string }[]): Set<string> {
   return new Set(controls.filter((control) => control.role === "button" && control.name).map((control) => control.name));
 }
 
-async function waitForItem(page: BrowserSession, value: string, name?: string): Promise<void> {
+async function waitForItem(
+  page: BrowserSession,
+  value: string,
+  name: string | undefined,
+  beforeButtons: Set<string>,
+  take: () => void,
+): Promise<void> {
   const start = Date.now();
+  let confirmed = false;
   while (Date.now() - start < EFFECT_MS) {
+    if (!confirmed) {
+      const revealed = (await page.observe()).filter(
+        (control) => control.role === "button" && control.name && !beforeButtons.has(control.name),
+      );
+      if (revealed.length > 1) throw new DiscoveryGap("ambiguous control for revealed action");
+      if (revealed.length === 1) {
+        take();
+        await page.perform({ kind: "click", target: revealed[0]!.name });
+        confirmed = true;
+      }
+    }
     const text = await page.read();
     if (text.includes(value) && (!name || text.includes(name))) return;
     await page.delay(50);

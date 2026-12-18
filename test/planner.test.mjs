@@ -13,6 +13,7 @@ const planner = pathToFileURL(path.resolve("test/fixtures/planner.html")).href;
 const repeated = pathToFileURL(path.resolve("test/fixtures/repeated-labels.html")).href;
 const rows = pathToFileURL(path.resolve("test/fixtures/rows.html")).href;
 const twoConfirms = pathToFileURL(path.resolve("test/fixtures/two-confirms.html")).href;
+const listRows = pathToFileURL(path.resolve("test/fixtures/list-rows.html")).href;
 
 const addModel = {
   async complete(req) {
@@ -94,6 +95,15 @@ test("two newly revealed confirmations stay ambiguous even if the dialog text ch
   );
   assert.equal(result.verdict, "unmapped", result.detail);
   assert.match(result.detail ?? "", /ambiguous/);
+});
+
+test("list items and row headers can prove a same-row value", async () => {
+  const list = await run(listRows, 'Given the page loads, then the "screws" row shows "2".');
+  assert.equal(list.verdict, "pass", list.detail);
+  const header = await run(rows, 'Given the page loads, then the "washers" row shows "4".');
+  assert.equal(header.verdict, "pass", header.detail);
+  const partial = await run(listRows, 'Given the page loads, then the "bolts" row shows "2".');
+  assert.equal(partial.verdict, "fail", partial.detail);
 });
 
 test("repeated labels stay an explicit ambiguity gap", async () => {

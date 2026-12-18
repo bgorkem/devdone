@@ -26,7 +26,7 @@
           qty: event.target.qty.value,
           title: event.target.title.value,
         };
-        dialog.showModal();
+        setTimeout(() => dialog.showModal(), 150);
       });
       document.querySelector("#confirm-store").addEventListener("click", () => {
         dialog.close();

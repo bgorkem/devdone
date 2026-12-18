@@ -30,9 +30,10 @@ export async function verifySource(page: Page, text: string) {
     const items = collection.getByRole("row").or(collection.getByRole("listitem"));
     const matches = await items.evaluateAll((rows, expected) => rows.some(row => {
       if (!(row instanceof HTMLElement) || !row.checkVisibility({visibilityProperty:true})) return false;
-      const cells = row.querySelectorAll("td, [role=cell], [role=gridcell]");
-      const values = Array.from(cells.length ? cells : [row]).map(cell =>
-        cell instanceof HTMLElement ? cell.innerText.replace(/\s+/g, " ").trim() : "");
+      const cells = row.querySelectorAll("th, td, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]");
+      const values = cells.length
+        ? Array.from(cells).map(cell => cell instanceof HTMLElement ? cell.innerText.replace(/\s+/g, " ").trim() : "")
+        : (row instanceof HTMLElement ? row.innerText.trim().split(/\s+/) : []);
       return values.includes(expected[0]!) && values.includes(expected[1]!);
     }), [sameRow[1]!, sameRow[2]!] as const);
     if (!matches) throw new AssertionFailed(`no row contains both "${sameRow[1]}" and "${sameRow[2]}"`);
