@@ -5,9 +5,23 @@ export default function App() {
   const [category, setCategory] = useState("");
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [confirmation, setConfirmation] = useState("");
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const value = Number(amount);
+    if (amount.trim() === "" || !Number.isFinite(value) || value === 0) {
+      setError("Enter an amount");
+      setConfirmation("");
+      return;
+    }
+    setError("");
+    setConfirmation("Expense added");
+    setAmount("");
+    setCategory("");
+    setDate("");
+    setNote("");
   }
 
   return (
@@ -31,6 +45,16 @@ export default function App() {
           <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} />
         </label>
         <button type="submit">Add expense</button>
+        {error ? (
+          <p className="message error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {confirmation ? (
+          <p className="message confirmation" role="status">
+            {confirmation}
+          </p>
+        ) : null}
       </form>
       <section className="expenses" aria-labelledby="expenses-heading">
         <h2 id="expenses-heading">Expenses</h2>
