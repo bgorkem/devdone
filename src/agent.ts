@@ -140,6 +140,7 @@ export const agentMapper: StepMapper = {
         step.detail = err instanceof Error ? err.message.split("\n")[0] : "error";
       }
       if (step.status !== "pass") {
+        if (state.dirty && ctx.cachePath) await saveCache(ctx.cachePath, cache);
         return {criterion, steps, verdict:step.status, detail:step.detail, modelCalls:state.modelCalls};
       }
       if (ctx.delayMs) await page.waitForTimeout(ctx.delayMs);

@@ -52,9 +52,10 @@ export function overallVerdict(results: CriterionResult[]): Verdict {
   if (results.some((r) => r.verdict === "fail")) return "fail";
   if (results.some((r) => r.verdict === "unmapped")) return "unmapped";
   if (results.some(({criterion, steps}) =>
-    !criterion.steps.some(step => step.clause === "then") ||
+    criterion.steps.at(-1)?.clause !== "then" ||
     steps.length !== criterion.steps.length ||
-    criterion.steps.some((s, i) => s.clause === "unsupported" || steps[i]?.id !== s.id || steps[i]?.status !== "pass")
+    criterion.steps.some((s, i) => s.clause === "unsupported" || steps[i]?.id !== s.id ||
+      steps[i]?.clause !== s.clause || steps[i]?.text !== s.text || steps[i]?.status !== "pass")
   )) return "unmapped";
   return "pass";
 }

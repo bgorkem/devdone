@@ -5,6 +5,22 @@ import { parseCriteria } from "../dist/parse-criteria.js";
 import { splitConjunctions } from "../dist/mapper.js";
 import { formatComment } from "../dist/report.js";
 import { commentOnPr } from "../dist/comment.js";
+import { overallVerdict } from "../dist/types.js";
+
+test("unrelated checklists stay out; a trailing action cannot be certified externally", () => {
+  const criteria = parseCriteria(`## Roadmap
+- Build a demo
+## Acceptance criteria
+- Given the page loads, then the text "Hello" is visible
+When the page is reloaded
+## Release checklist
+- Update docs`);
+  assert.equal(criteria.length, 1);
+  const [criterion] = criteria;
+  assert.deepEqual(criterion.steps.map(s => s.clause), ["given", "then", "when"]);
+  const steps = criterion.steps.map(s => ({...s, status:"pass"}));
+  assert.equal(overallVerdict([{criterion, steps, verdict:"pass"}]), "unmapped");
+});
 
 test("parses single-line Given/When/Then bullets", () => {
   const c = parseCriteria('- Given an empty list, when £20 Food is added, then the list shows "£20.00, Food" and the total reads £20.00.');

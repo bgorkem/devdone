@@ -77,7 +77,7 @@ export function parseCriteria(text: string): Criterion[] {
         append("when", cleaned.replace(/\.$/, ""), i + 1, cleaned);
         lastClause = "when";
       } else if (section === "tests" || (section === "criteria" && lastClause) ||
-                 /^\s*(?:>\s*)?(?:[-*+]|\d+[.)])\s+/.test(line)) {
+                 ((section === "criteria" || lastClause) && /^\s*(?:>\s*)?(?:[-*+]|\d+[.)])\s+/.test(line))) {
         append("unsupported", cleaned, i + 1, cleaned);
       }
       continue;
