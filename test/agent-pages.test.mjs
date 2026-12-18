@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { agentMapper } from "../dist/agent.js";
+import { startProofSession } from "../dist/capture.js";
 import { criteriaKey, emptyCache, pieceKey } from "../dist/cache.js";
 import { domHash } from "../dist/discover.js";
 import { Budget, ModelFailure } from "../dist/model.js";
@@ -11,6 +12,7 @@ import { parseCriteria } from "../dist/parse-criteria.js";
 
 const hello = pathToFileURL(path.resolve("test/fixtures/hello.html")).href;
 const twoFields = pathToFileURL(path.resolve("test/fixtures/two-fields.html")).href;
+const note = pathToFileURL(path.resolve("test/fixtures/note.html")).href;
 
 async function run(url, criterion, ctx) {
   const browser = await chromium.launch({ headless: true });
@@ -155,6 +157,84 @@ test("a cached step with no matching control is unmapped, not a failed assertion
     assert.match(result.detail ?? "", /control/);
   } finally {
     await browser.close();
+  }
+});
+
+test("a changed DOM hash keeps the parsed step and reports rediscovery", async () => {
+  const [criterion] = parseCriteria(
+    'Given the page loads, when the form is submitted, then the text "/" is visible.',
+  );
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    await page.goto(twoFields);
+    const hash = await domHash(page);
+    const cache = emptyCache();
+    cache.entries.push({
+      domHash: `stale-${hash}`,
+      appVersion: null,
+      controls: [
+        {
+          purpose: "submit-add",
+          role: "button",
+          label: "Save",
+          name: "Save",
+          inputType: "submit",
+          tag: "button",
+          listLike: false,
+          selector: { by: "role", role: "button", name: "Save" },
+        },
+      ],
+    });
+    cache.scenarios = {
+      [criteriaKey(criterion.raw)]: {
+        pieces: {
+          [pieceKey("when", criterion.when[0])]: {
+            clause: "when",
+            intent: "click",
+            target: { purpose: "submit-add" },
+          },
+        },
+      },
+    };
+    const result = await agentMapper.run(
+      page,
+      {
+        url: twoFields,
+        cache,
+        budget: new Budget(8000),
+        model: {
+          async complete() {
+            throw new Error("parsed steps should survive a DOM change");
+          },
+        },
+      },
+      criterion,
+    );
+    assert.equal(result.verdict, "pass", result.detail);
+    assert.equal(result.modelCalls ?? 0, 0);
+    assert.match(result.detail ?? "", /rediscovered:/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a fresh context does not keep what the previous page saved", async () => {
+  const session = await startProofSession({ outDir: ".devdone/isolation", video: false });
+  try {
+    const first = await session.openPage();
+    await first.page.goto(note);
+    await first.page.getByLabel("Note").fill("kept");
+    await first.page.getByRole("button", { name: "Save" }).click();
+    assert.equal(await first.page.locator("#out").innerText(), "kept");
+    await first.close();
+
+    const second = await session.openPage();
+    await second.page.goto(note);
+    assert.equal(await second.page.locator("#out").innerText(), "");
+    await second.close();
+  } finally {
+    await session.close();
   }
 });
 
