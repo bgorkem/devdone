@@ -103,6 +103,8 @@ npm run typecheck
 npm test
 ```
 
+Pull requests run [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml). After the finance tracker production build, DevDone checks the issue the pull request closes, or `reference/finance-tracker/steps/step-1.md` when it does not close one. The verdict is published as a **DevDone** report on the pull request's Artifacts tab, with a screenshot in each row, and the same verdict is kept up to date in one pull request comment for people who do not have that preview enabled.
+
 ## Known limitations
 
 - **`--pr` is untested.** `src/github.ts` reads an issue body, or the issue linked from a pull request, with the `gh` CLI. `--issue` was run locally against issue #2 for the finance-tracker shell. `--pr` has not been run against a real pull request.
