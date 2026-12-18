@@ -160,7 +160,8 @@ async function main(argv: string[]): Promise<number> {
       try {
         result = await agentMapper.run(opened.page, { url, delayMs, model, budget, cache, cachePath }, c);
       } catch (err) {
-        result = { criterion: c, verdict: "error", detail: (err as Error).message.split("\n")[0] };
+        result = { criterion: c, steps:c.steps.map(s => ({...s, status:"blocked"})),
+          verdict: "error", detail: (err as Error).message.split("\n")[0] };
       }
       modelCalls += result.modelCalls ?? 0;
       result.screenshot = path.relative(process.cwd(), await session.screenshot(opened.page, `criterion-${c.index}-${result.verdict}`));

@@ -26,6 +26,20 @@ test("ignores headings and prose", () => {
   assert.equal(c.length, 1);
 });
 
+test("multiline identity, quoted transitions, and nested test sections preserve coverage", () => {
+  const [first, second] = parseCriteria(`Given the page loads
+Then the text "Now, then later" is visible
+Given the page loads
+Then the text "Saved" is visible
+## Testing steps
+### Manual
+1. Export transactions`);
+  assert.notEqual(first.raw, second.raw);
+  assert.deepEqual(first.then, ['the text "Now, then later" is visible']);
+  assert.equal(second.steps.at(-1).clause, "unsupported");
+  assert.equal(second.steps.at(-1).line, 7);
+});
+
 test("parses every reference step file and the mock criteria", async () => {
   const expected = { 1: 2, 2: 3, 3: 3, 4: 2, 5: 3, 6: 3, 7: 3 };
   for (const [n, count] of Object.entries(expected)) {

@@ -1,4 +1,5 @@
-import type { Criterion } from "./types.js";
+import type { Criterion, SourceStep } from "./types.js";
+import { splitConjunctions } from "./mapper.js";
 
 /**
  * Parse Given/When/Then acceptance criteria from issue (or markdown file) text.
@@ -12,8 +13,8 @@ import type { Criterion } from "./types.js";
  *   **Given** ... **Then** ...
  *
  * A new criterion starts at each "Given". "And"/"But" lines continue the
- * previous clause. Lines that are not part of a criterion (headings, prose)
- * are ignored.
+ * previous clause. Preserve required list items and testing instructions
+ * even if there is no executable mapping for them.
  */
 export function parseCriteria(text: string): Criterion[] {
   const criteria: Criterion[] = [];
@@ -21,45 +22,70 @@ export function parseCriteria(text: string): Criterion[] {
   let lastClause: "given" | "when" | "then" | null = null;
 
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  let section: "criteria" | "tests" | undefined;
+  let sectionLevel = 0;
+  let fence = "";
+  let lastLine = 0;
+  function append(clause: SourceStep["clause"], value: string, line: number, raw: string) {
+    if (!current) {
+      lastLine = 0;
+      current = {index: criteria.length + 1, raw: "", steps: [], given: [], when: [], then: []};
+      criteria.push(current);
+    }
+    if (lastLine !== line) current.raw += (current.raw ? "\n" : "") + raw;
+    lastLine = line;
+    if (clause !== "unsupported") current[clause].push(value);
+    const pieces = clause === "unsupported" ? [value] : splitConjunctions(value);
+    for (const piece of pieces.length ? pieces : [value]) {
+      current.steps.push({id: `${current.index}.${current.steps.length + 1}`, line, clause, text: piece});
+    }
+  }
 
-  for (const line of lines) {
+  for (const [i, line] of lines.entries()) {
+    const marker = /^\s*(```+|~~~+)/.exec(line)?.[1];
+    if (marker && (!fence || fence === marker)) {
+      fence = fence ? "" : marker;
+      continue;
+    }
+    if (fence) continue;
     const cleaned = cleanLine(line);
     if (!cleaned) continue;
+    const heading = cleaned.replace(/^#+\s*/, "").replace(/:$/, "");
+    const level = /^#+(?=\s)/.exec(cleaned)?.[0].length ?? 0;
+    if (/^(?:testing steps|test steps|how to test|steps to test)$/i.test(heading)) {
+      section = "tests";
+      sectionLevel = level;
+      lastClause = null;
+      continue;
+    }
+    if (level || /^acceptance criteria$/i.test(heading)) {
+      if (section && level > sectionLevel && !/^acceptance criteria$/i.test(heading)) continue;
+      section = /^acceptance criteria$/i.test(heading) ? "criteria" : undefined;
+      sectionLevel = level;
+      current = null;
+      lastClause = null;
+      continue;
+    }
 
     const segments = splitClauses(cleaned);
     if (segments.length === 0) {
       // Continuation such as "And the total reads 35.00".
       const cont = /^(and|but)\b[:,]?\s*(.*)$/i.exec(cleaned);
-      if (cont && current && lastClause && cont[2]) {
-        current[lastClause].push(cont[2].trim());
+      if (cont && lastClause && cont[2]) {
+        append(lastClause, cont[2].trim(), i + 1, cleaned);
+      } else if (section === "tests" && /^(?:click |enter |type |select |the page is reloaded\b)/i.test(cleaned)) {
+        append("when", cleaned.replace(/\.$/, ""), i + 1, cleaned);
+        lastClause = "when";
+      } else if (section === "tests" || (section === "criteria" && lastClause) ||
+                 /^\s*(?:>\s*)?(?:[-*+]|\d+[.)])\s+/.test(line)) {
+        append("unsupported", cleaned, i + 1, cleaned);
       }
       continue;
     }
 
     for (const seg of segments) {
-      if (seg.clause === "given" || current === null) {
-        if (seg.clause === "given") {
-          current = {
-            index: criteria.length + 1,
-            raw: cleaned,
-            given: [],
-            when: [],
-            then: [],
-          };
-          criteria.push(current);
-        } else {
-          // A When/Then before any Given: start an implicit criterion.
-          current = {
-            index: criteria.length + 1,
-            raw: cleaned,
-            given: [],
-            when: [],
-            then: [],
-          };
-          criteria.push(current);
-        }
-      }
-      if (seg.text) current[seg.clause].push(seg.text);
+      if (seg.clause === "given") current = null;
+      append(seg.text ? seg.clause : "unsupported", seg.text || cleaned, i + 1, cleaned);
       lastClause = seg.clause;
     }
   }
@@ -87,7 +113,7 @@ type Clause = "given" | "when" | "then";
  */
 function splitClauses(line: string): { clause: Clause; text: string }[] {
   const re = /(^|[,;.]\s+)(given|when|then)\b[:,]?\s*/gi;
-  const matches = [...line.matchAll(re)];
+  const matches = [...line.matchAll(re)].filter(m => line.slice(0, m.index).split('"').length % 2 === 1);
   if (matches.length === 0) return [];
   // The first keyword must open the line.
   if (matches[0]!.index !== 0) return [];

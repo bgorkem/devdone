@@ -1,21 +1,31 @@
 /** Shared types for DevDone. */
 
+export interface SourceStep {
+  id: string;
+  line: number;
+  clause: "given" | "when" | "then" | "unsupported";
+  text: string;
+}
+
 /** One acceptance criterion, split into its Given / When / Then clauses. */
 export interface Criterion {
   /** 1-based position in the issue. */
   index: number;
-  /** The original line, unchanged. */
+  /** Full scenario, including continuation lines. */
   raw: string;
+  steps: SourceStep[];
   given: string[];
   when: string[];
   then: string[];
 }
 
 export type Verdict = "pass" | "fail" | "unmapped" | "error";
+export type StepResult = SourceStep & { status: Verdict | "blocked"; detail?: string };
 
 export interface CriterionResult {
   criterion: Criterion;
   verdict: Verdict;
+  steps: StepResult[];
   /** Why it failed, or why it could not be mapped. */
   detail?: string;
   /** Screenshot taken after this criterion ran. */
@@ -41,5 +51,10 @@ export function overallVerdict(results: CriterionResult[]): Verdict {
   if (results.some((r) => r.verdict === "error")) return "error";
   if (results.some((r) => r.verdict === "fail")) return "fail";
   if (results.some((r) => r.verdict === "unmapped")) return "unmapped";
+  if (results.some(({criterion, steps}) =>
+    !criterion.steps.some(step => step.clause === "then") ||
+    steps.length !== criterion.steps.length ||
+    criterion.steps.some((s, i) => s.clause === "unsupported" || steps[i]?.id !== s.id || steps[i]?.status !== "pass")
+  )) return "unmapped";
   return "pass";
 }
