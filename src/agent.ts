@@ -108,7 +108,7 @@ export const agentMapper: StepMapper = {
           const parts = pieces.length > 0 ? pieces : [text];
           for (const piece of parts) {
             if (ctx.overlay !== false) await setOverlay(page, shorten(criterion.raw), clauseName(clause));
-            const cached = scenario?.pieces[pieceKey(clause, piece)];
+            const cached = playableStep(scenario?.pieces[pieceKey(clause, piece)], clause);
             if (cached) {
               const previous = state.allowModel;
               state.allowModel = false;
@@ -176,8 +176,8 @@ async function resolvePiece(
   let modelFailed: string | undefined;
   if (ctx.model && budget.canSpend()) {
     try {
-      const response = await ctx.model.complete({ kind: "parse", clause, text: piece });
       state.modelCalls += 1;
+      const response = await ctx.model.complete({ kind: "parse", clause, text: piece });
       budget.add(response.tokens);
       const step = asStep(response.json, clause);
       if (!step) {
@@ -208,8 +208,17 @@ async function resolvePiece(
   return { verdict: "unmapped", detail: rule.detail };
 }
 
+function playableStep(value: unknown, clause: Clause): StructuredStep | undefined {
+  if (value === undefined) return undefined;
+  const step = asStep(value, clause);
+  if (!step || step.unresolved) return undefined;
+  return step;
+}
+
 async function executeStep(page: Page, ctx: RunContext, state: RunState, step: StructuredStep): Promise<void> {
-  if (step.unresolved || step.intent === "noop") return;
+  if (step.unresolved || step.intent === "noop") {
+    throw new DiscoveryGap(`refusing ${step.intent} on ${step.clause}`);
+  }
   if (step.intent === "reload") {
     await reload(page);
     return;
@@ -281,6 +290,7 @@ async function resolveControl(
   if (chosen === "ambiguous" && state.allowModel && ctx.model && ctx.budget?.canSpend()) {
     const ranked = rankCandidates(candidates, purpose, hint).slice(0, 8);
     if (ranked.length && ctx.budget) {
+      state.modelCalls += 1;
       const response = await ctx.model.complete({
         kind: "disambiguate",
         purpose,
@@ -292,7 +302,6 @@ async function resolveControl(
           tag: candidate.tag,
         })),
       });
-      state.modelCalls += 1;
       ctx.budget.add(response.tokens);
       const index = chosenIndex(response.json, ranked.length);
       const pick = index === null ? undefined : ranked[index];

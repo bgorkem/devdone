@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { agentMapper } from "../dist/agent.js";
-import { emptyCache } from "../dist/cache.js";
+import { criteriaKey, emptyCache, pieceKey } from "../dist/cache.js";
+import { domHash } from "../dist/discover.js";
 import { Budget, ModelFailure } from "../dist/model.js";
 import { parseCriteria } from "../dist/parse-criteria.js";
 
@@ -32,6 +33,7 @@ test("a model timeout falls back to a generic rule", async () => {
     budget: new Budget(8000),
   });
   assert.equal(result.verdict, "pass", result.detail);
+  assert.ok((result.modelCalls ?? 0) >= 1);
 });
 
 test("a model timeout on an unknown phrase is an unmapped model failure", async () => {
@@ -46,6 +48,7 @@ test("a model timeout on an unknown phrase is an unmapped model failure", async 
   });
   assert.equal(result.verdict, "unmapped");
   assert.match(result.detail ?? "", /^model failure: timed out$/);
+  assert.ok((result.modelCalls ?? 0) >= 1);
 });
 
 test("the token budget stops further model calls and the rule still runs", async () => {
@@ -96,4 +99,51 @@ test("an ambiguous control is confirmed once by the model", async () => {
   });
   assert.equal(result.verdict, "pass", result.detail);
   assert.equal(disambiguations, 2);
+  assert.ok((result.modelCalls ?? 0) >= disambiguations);
+});
+
+test("a malformed cached step does not pass, and a Then action is not replayed", async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    await page.goto(hello);
+    const hash = await domHash(page);
+    const unknown = parseCriteria("Given the page loads, then the widget count is 4.")[0];
+    const visible = parseCriteria('Given the page loads, then the text "Hello" is visible.')[0];
+    const cache = emptyCache();
+    cache.entries.push({
+      domHash: hash,
+      appVersion: null,
+      controls: [],
+      scenarios: {
+        [criteriaKey(unknown.raw)]: {
+          pieces: { [pieceKey("then", unknown.then[0])]: { intent: "dance" } },
+        },
+        [criteriaKey(visible.raw)]: {
+          pieces: { [pieceKey("then", visible.then[0])]: { intent: "click", target: { name: "Save" } } },
+        },
+      },
+    });
+    const missed = await agentMapper.run(page, { url: hello, cache, budget: new Budget(8000) }, unknown);
+    assert.equal(missed.verdict, "unmapped", missed.detail);
+    const kept = await agentMapper.run(page, { url: hello, cache, budget: new Budget(8000) }, visible);
+    assert.equal(kept.verdict, "pass", kept.detail);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a Then click from the model is not performed", async () => {
+  const [criterion] = parseCriteria('Given the page loads, then the text "Hello" is visible.');
+  const result = await run(hello, criterion, {
+    budget: new Budget(8000),
+    model: {
+      async complete(req) {
+        if (req.clause === "then") return { json: { intent: "click", target: { name: "Save" } }, tokens: 1 };
+        return { json: { unresolved: true }, tokens: 1 };
+      },
+    },
+  });
+  assert.equal(result.verdict, "pass", result.detail);
+  assert.ok((result.modelCalls ?? 0) >= 1);
 });

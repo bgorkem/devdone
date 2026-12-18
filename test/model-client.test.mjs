@@ -74,3 +74,13 @@ test("a schema miss is not a step", () => {
   assert.equal(asStep({ intent: "add-item", item: { name: "widget" } }, "when"), null);
   assert.equal(asStep({ unresolved: true }, "when")?.unresolved, true);
 });
+
+test("a no-op or a clause-incompatible intent is rejected", () => {
+  assert.equal(asStep({ intent: "noop" }, "when"), null);
+  assert.equal(asStep({ intent: "click", target: { name: "Save" } }, "then"), null);
+  assert.equal(asStep({ intent: "add-item", item: { name: "widget", value: 2 } }, "then"), null);
+  assert.equal(asStep({ intent: "text-visible", expected: "Saved" }, "given"), null);
+  assert.equal(asStep({ intent: "reload" }, "when")?.intent, "reload");
+  assert.equal(asStep({ intent: "text-visible", expected: "Saved" }, "then")?.intent, "text-visible");
+  assert.equal(asStep({ intent: "click", target: { name: "Save" } }, "when")?.intent, "click");
+});

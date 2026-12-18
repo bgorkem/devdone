@@ -70,8 +70,9 @@ export class Budget {
 
 const SYSTEM = `You translate one acceptance-criteria clause into one JSON object.
 The application is unknown. Do not invent selectors or field labels.
-Allowed intents: add-item, click, fill, reload, text-visible, number-equals, row-count, row-contains, noop.
-Return {"unresolved":true} when the clause is not one action or one assertion of those kinds.
+Given and When are actions only: add-item, click, fill, reload.
+Then is an assertion only: text-visible, number-equals, row-count, row-contains.
+Return {"unresolved":true} for anything else. Do not return a no-op.
 Shapes:
 {"intent":"add-item","item":{"name":"widget","value":2,"unit":"item"},"fields":{"value":{"purpose":"value-field"},"name":{"purpose":"name-field"}},"target":{"purpose":"submit-add"}}
 {"intent":"click","target":{"name":"Save"}}
@@ -81,7 +82,6 @@ Shapes:
 {"intent":"number-equals","expected":2,"target":{"purpose":"total"}}
 {"intent":"row-count","expected":0,"target":{"purpose":"list"}}
 {"intent":"row-contains","expected":"widget","target":{"purpose":"list"}}
-{"intent":"noop"}
 JSON only.`;
 
 export interface ChatModelOptions {
@@ -178,14 +178,24 @@ export function budgetFromEnv(env: NodeJS.ProcessEnv = process.env): number {
   return n;
 }
 
+const ACTIONS: ReadonlySet<StepIntent> = new Set(["add-item", "click", "fill", "reload"]);
+const ASSERTIONS: ReadonlySet<StepIntent> = new Set(["text-visible", "number-equals", "row-count", "row-contains"]);
+
+/** Actions belong on Given or When. Assertions belong on Then. A no-op is not proof. */
+export function fitsClause(clause: ClauseName, intent: StepIntent): boolean {
+  if (intent === "noop") return false;
+  if (clause === "then") return ASSERTIONS.has(intent);
+  return ACTIONS.has(intent);
+}
+
 export function asStep(value: unknown, clause: ClauseName): StructuredStep | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
   if (record.unresolved === true) return { clause, intent: "noop", unresolved: true };
   const intent = record.intent;
-  if (typeof intent !== "string" || !isIntent(intent)) return null;
+  if (typeof intent !== "string" || !isIntent(intent) || !fitsClause(clause, intent)) return null;
   const step: StructuredStep = { clause, intent };
-  if (intent === "noop" || intent === "reload") return step;
+  if (intent === "reload") return step;
   if (intent === "add-item") {
     const item = record.item as Record<string, unknown> | undefined;
     if (!item || typeof item.value !== "number" || !Number.isFinite(item.value)) return null;
