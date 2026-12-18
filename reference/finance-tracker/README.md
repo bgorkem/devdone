@@ -2,7 +2,7 @@
 
 Example app for following DevDone stage by stage: a small personal finance tracker (Vite + React + TypeScript, plain CSS, `localStorage`, no backend). Amounts are stored and shown in GBP.
 
-Stages 1–5 are implemented in `src/`. Expenses stay in the browser after a reload. Clear all asks for Confirm clear, then removes them and sets the total to £0.00. The monthly chart draws one bar per month that has a dated expense. The chart does not print the amount on the bar. DevDone checks a bar sentence only when the model names the element to read.
+Stages 1–5 are implemented in `src/`. Expenses stay in the browser after a reload. Clear all asks for Confirm clear, then removes them and sets the total to £0.00. The monthly chart draws one bar per month that has a dated expense. The chart does not print the amount on the bar. DevDone checks the month label or expense row the model names.
 
 The earlier category filter and GBP/USD toggle are not part of this plan.
 

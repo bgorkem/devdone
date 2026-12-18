@@ -67,7 +67,7 @@ node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .dev
 
 What the agent does with the model:
 
-1. **Each clause.** The agent asks the model for one JSON command. Given and When may `reload`, `click`, `fill`, `select`, or `check`. Then is only `check`. The command names the element by role and accessible name, or by exact text.
+1. **Each clause.** The agent asks the model for one JSON command and sends the current page with the clause. Given and When may `reload`, `click`, `fill`, `select`, or `check`. Then is only `check`. The command names the element by role and accessible name, or by exact text.
 2. **One match.** The CLI acts on that named element only when exactly one visible match exists. Two matches are `unmapped`. The CLI does not click either one.
 3. **Checks.** `visible`, `hidden`, `text`, `value`, and `count` read the named element. The CLI does not search the page for a number, a row, a list, or a bar.
 4. **No fallback.** If the budget is spent, the call fails, or the JSON fails validation, the step is `unmapped`.

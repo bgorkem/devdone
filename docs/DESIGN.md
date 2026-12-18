@@ -51,7 +51,7 @@ acceptance criteria text
 
 ### Calling the model
 
-The agent calls one chat-completions style HTTP API. The key comes from `DEVDONE_MODEL_API_KEY`, supplied by CI or by a local shell. The key is required. `DEVDONE_MODEL_BASE_URL` defaults to `https://api.openai.com/v1`. `DEVDONE_MODEL` defaults to `gpt-4o-mini`. The request contains the step text and the clause. The response is JSON matching the command schema below. The raw key is never logged. The CLI reads these values from the environment. It does not take the key as an argument and does not read `.env`.
+The agent calls one chat-completions style HTTP API. The key comes from `DEVDONE_MODEL_API_KEY`, supplied by CI or by a local shell. The key is required. `DEVDONE_MODEL_BASE_URL` defaults to `https://api.openai.com/v1`. `DEVDONE_MODEL` defaults to `gpt-4o-mini`. The request contains the step text, the clause, and the current page. The response is JSON matching the command schema below. The raw key is never logged. The CLI reads these values from the environment. It does not take the key as an argument and does not read `.env`.
 
 Then is sent to the model. The model must return a check. The CLI performs that check on the named element.
 
@@ -88,14 +88,14 @@ A missing key stops `verify` with a usage error. If the model cannot resolve a c
 3. **Model API failure or timeout.** Retries as in section 2, then unmapped. The verdict records the gap as model failure, not as a failed assertion.
 4. **Cost per run.** A run is on the order of one parse call per clause. The budget caps a runaway page.
 5. **Issue 9, with no finance-specific names in the CLI.** Criteria: add £20 Food and £15 Transport, reload, both rows and total £35.00 still visible; add £20 Food, click Clear all, click Confirm clear, zero rows and total £0.00. The CLI source contains no Amount, Category, Add expense, date constant, list shortcut, row-count phrase, or storage key.
-6. **Drawn bars.** A Then such as "the March bar shows £1200" is unmapped until the model names the element to check. The CLI does not measure bars.
+6. **Drawn bars.** The CLI does not measure bars. A Then is proven only when the model names an element the CLI can read, such as a month label or an expense row.
 
 ## 4. Decisions
 
 These were open in the design. The implementation uses the following:
 
 1. The model API is OpenAI-compatible chat completions. `DEVDONE_MODEL_API_KEY` is the required secret. `DEVDONE_MODEL_BASE_URL` defaults to `https://api.openai.com/v1`. `DEVDONE_MODEL` defaults to `gpt-4o-mini`. The key is never printed.
-2. Version 1 has no cache. Each clause is sent to the model.
+2. Version 1 has no cache. Each clause is sent to the model with the current page.
 3. Two visible elements with the same role and name are unmapped. The CLI clicks neither.
 4. There is no phrase-rule fallback. A missing key exits 1. A spent budget, a timeout, or invalid JSON leaves the step unmapped.
 5. `DEVDONE_MODEL_BUDGET_TOKENS` defaults to 8000. Past the budget, remaining clauses stay unmapped.

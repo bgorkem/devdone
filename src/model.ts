@@ -23,6 +23,7 @@ export interface StructuredStep {
 interface ModelRequest {
   clause?: ClauseName;
   text?: string;
+  page?: string;
 }
 
 interface ModelResponse {
@@ -57,6 +58,7 @@ export class Budget {
 
 const SYSTEM = `You translate one acceptance-criteria clause into one JSON command.
 The application is unknown. Name the accessible element yourself. Do not invent CSS selectors.
+The user message includes the current page. Name an element that is on that page.
 The CLI only reloads, clicks, fills, selects, or checks the element you name. It has no built-in phrases.
 Then is only {"op":"check"}. Given and When may reload, click, fill, select, or check.
 Return {"unresolved":true} when you cannot name the element.
@@ -220,7 +222,7 @@ function parseModelContent(content: unknown): unknown {
 }
 
 function userPrompt(req: ModelRequest): string {
-  return `Clause: ${req.clause ?? ""}\nText: ${req.text ?? ""}`;
+  return `Clause: ${req.clause ?? ""}\nText: ${req.text ?? ""}\nPage:\n${req.page ?? ""}`;
 }
 
 function unwrapStep(value: unknown): unknown {

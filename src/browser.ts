@@ -19,6 +19,7 @@ export function browserSession(page: Page) {
     open: (url: string) => openApp(page, url),
     overlay: (text: string, phase: string) => setOverlay(page, text, phase),
     delay: (ms: number) => page.waitForTimeout(ms),
+    snapshot: () => pageSnapshot(page),
     async perform(action: Command) {
       if (action.kind === "reload") return reload(page);
       const target = await one(page, action.target);
@@ -53,6 +54,17 @@ export function browserSession(page: Page) {
 }
 
 export type BrowserSession = ReturnType<typeof browserSession>;
+
+async function pageSnapshot(page: Page): Promise<string> {
+  const overlay = page.locator(`#${OVERLAY_ID}`);
+  const present = (await overlay.count()) > 0;
+  if (present) await overlay.evaluate((el) => { el.setAttribute("aria-hidden", "true"); el.style.display = "none"; });
+  try {
+    return await page.locator("body").ariaSnapshot();
+  } finally {
+    if (present) await overlay.evaluate((el) => { el.removeAttribute("aria-hidden"); el.style.display = "block"; }).catch(() => {});
+  }
+}
 
 async function openApp(page: Page, url: string): Promise<void> {
   await page.goto(url, { waitUntil: "load" });

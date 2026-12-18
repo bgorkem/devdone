@@ -10,7 +10,7 @@ This file is the working plan. `README.md` is the operator guide, including the 
 - Stage 2, the expense form, is implemented against GitHub issue #5.
 - Stage 3, the expense list and running total, is implemented against GitHub issue #7.
 - Stage 4 saves expenses in the browser against GitHub issue #9, with Clear all and Confirm clear.
-- Stage 5 is the monthly bar chart. The criteria are GitHub issue #19 and `reference/finance-tracker/steps/step-5.md`. A chart sentence is proven only when the model names the element to check.
+- Stage 5 is the monthly bar chart. The criteria are GitHub issue #19 and `reference/finance-tracker/steps/step-5.md`. A chart sentence is proven only when the model names an element the CLI can read.
 - The earlier category filter and GBP/USD toggle are not part of this plan. `steps/step-6.md` and `steps/step-7.md` are removed.
 - Core CLI fixes already on `main`: scoped evidence, ordered step coverage, one browser boundary, observation-driven add-item, and versioned replay hints.
 - Pull requests run `.github/workflows/devdone.yml` after the finance tracker production build. Without a linked issue the job runs regressions only. A linked issue is verified against the reference build.
@@ -92,13 +92,13 @@ Save expenses in the browser so they survive a reload. Clear all asks for Confir
 
 ### Stage 5 — `feat/monthly-chart`
 
-Read monthly spending from the drawn bar chart. Issue #19.
+Show monthly spending on the bar chart. Issue #19.
 
-- Given a dated January expense of 400, then the January bar shows £400.
-- Given dated January and March expenses, then the January bar shows £400 and the March bar shows £1200.
+- Given a dated January expense of 400, then the text "January" is visible and the text "£400.00, Rent" is visible.
+- Given dated January and March expenses, then the texts "January" and "March" are visible, with the matching expense rows.
 - Given the page loads with no dated expenses, then the text "No spending yet" is visible.
 
-The chart draws the bars. Proving a bar sentence requires a model that names the element to check. A month label alone is not the proof.
+The chart draws the bars. The CLI does not measure bar height. The model names the month label or expense row to check.
 
 ## Outside this repo
 

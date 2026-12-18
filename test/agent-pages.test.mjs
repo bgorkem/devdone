@@ -46,6 +46,22 @@ test("the token budget stops further model calls", async () => {
   assert.equal(calls, 1);
 });
 
+test("the model receives the current page with the clause", async () => {
+  const [criterion] = parseCriteria('Given the page loads, then the text "Hello" is visible.');
+  let seen = "";
+  const result = await run(hello, criterion, {
+    model: {
+      async complete(req) {
+        seen = req.page ?? "";
+        if (req.clause === "then") return { json: { op: "check", target: { text: "Hello" }, expect: "visible" }, tokens: 1 };
+        return { json: { op: "check", target: { role: "heading", name: "Hello" }, expect: "visible" }, tokens: 1 };
+      },
+    },
+  });
+  assert.equal(result.verdict, "pass", result.detail);
+  assert.match(seen, /Hello/);
+});
+
 test("Then cannot click", async () => {
   const [criterion] = parseCriteria('Given the page loads, then the text "Hello" is visible.');
   const result = await run(hello, criterion, {

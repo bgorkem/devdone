@@ -73,7 +73,7 @@ async function proveStep(
 ): Promise<{ verdict?: CriterionResult["verdict"]; detail?: string; calls: number }> {
   if (!budget.canSpend()) return { calls: 0, verdict: "unmapped", detail: "model token budget exhausted" };
   try {
-    const response = await ctx.model.complete({ clause, text });
+    const response = await ctx.model.complete({ clause, text, page: await page.snapshot() });
     budget.add(response.tokens);
     const step = asStep(response.json, clause);
     if (!step) return { calls: 1, verdict: "unmapped", detail: `model returned a step that failed validation: ${snippet(response.json)}` };
