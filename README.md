@@ -115,7 +115,9 @@ npm test
 
 `npm test` does not build or launch the Finance Tracker. That check is `npm run test:e2e`. It needs `DEVDONE_MODEL_API_KEY` and calls the real model against step 4, then runs the same criteria again from the cache.
 
-Pull requests run [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml). After the finance tracker production build, DevDone checks the issue the pull request closes, or `reference/finance-tracker/steps/step-4.md` when it does not close one. The job passes `--cache reference/finance-tracker/devdone-cache.json`. `DEVDONE_MODEL_API_KEY` comes from the repository secret when a cold run needs the model. The verdict is published as a **DevDone** report on the pull request's Artifacts tab, with a screenshot in each row, and the same verdict is kept up to date in one pull request comment for people who do not have that preview enabled. A pull request from a fork still runs the check and uploads the proof as the `devdone-proof` workflow artifact. It does not publish the pull request artifact or the comment, because that run cannot write.
+Pull requests run [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml). The job builds Finance Tracker and runs its browser regressions (`node --test test/finance/*.test.mjs` after building both projects). Without a linked issue this is a regression-only run: it produces no acceptance verdict. Linked issues are verified separately against the reference build using its committed cache. Same-repository runs publish the verdict and screenshots as a PR artifact and update one comment. Forks only upload the workflow proof bundle.
+
+Assertions are checked from the source clause, not from a model or cached rewrite. Quoted visible text must match exactly. A numeric check needs a unique labeled value; a row count needs an identified collection. Unsupported assertions are not proven.
 
 ## Known limitations
 

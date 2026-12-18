@@ -1,0 +1,49 @@
+import type { Locator, Page } from "playwright";
+import { AssertionFailed, count, expectVisible, rows } from "./tools.js";
+
+/** Reject an unsupported expectation rather than substituting a model's easier check. */
+export async function verifySource(page: Page, text: string) {
+  const list = /^(?:the )?list (?:shows|contains) (?:(\d+) rows?|"([^"]+)")$/i.exec(text);
+  if (list) {
+    const collection = page.getByRole("list").or(page.getByRole("table")).or(page.getByRole("grid"));
+    const records = rows(collection);
+    if (list[1] !== undefined) {
+      const actual = await count(collection);
+      if (actual !== Number(list[1])) throw new AssertionFailed(`row count is ${actual}, not ${list[1]}`);
+    } else {
+      await expectVisible(collection, "one visible list or table");
+      const match = records.filter({has: page.getByText(list[2]!, {exact:true}).filter({visible:true})});
+      if (!(await match.count())) throw new AssertionFailed(`no row contains "${list[2]}"`);
+    }
+    return {status:"ok"} as const;
+  }
+
+  const number = /^(?:the )?([\p{L}][\p{L} -]*?) (?:is|reads|equals) (\p{Sc}?)(-?\d+(?:\.\d+)?)$/iu.exec(text);
+  if (number) {
+    const [, name, unit, expected] = number;
+    // The label grammar above excludes regex metacharacters. Match by label only,
+    // never using the expected number to choose between two possible subjects.
+    const target = page.getByText(new RegExp(`^${name}(?:\\s|:)`, "i")).filter({visible:true});
+    if (await target.count() !== 1) {
+      return {status:"unmapped", detail:`no unique visible value for ${name}`} as const;
+    }
+    const actual = (await target.innerText()).trim();
+    const value = new RegExp(`^${name}\\s*:?\\s*(\\p{Sc}?)(-?\\d+(?:\\.\\d+)?)$`, "iu").exec(actual);
+    if (!value || (unit && value[1] !== unit) || Number(value[2]) !== Number(expected)) {
+      throw new AssertionFailed(`read "${actual}", expected ${name} ${unit}${expected}`);
+    }
+    return {status:"ok"} as const;
+  }
+  return undefined;
+}
+
+export async function checkCleared(form: Locator) {
+  await expectVisible(form, "one visible form");
+  const fields = form.locator("input:not([type=submit],[type=button],[type=reset],[type=hidden]), textarea, select");
+  const cleared = await fields.evaluateAll(elements => elements.length > 0 && elements.every(el => {
+    if (el instanceof HTMLInputElement && ["checkbox","radio"].includes(el.type)) return !el.checked;
+    if (el instanceof HTMLSelectElement) return Array.from(el.selectedOptions).every(o => !o.value);
+    return (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value === "";
+  }));
+  if (!cleared) throw new AssertionFailed("form has no fields or is not cleared");
+}
