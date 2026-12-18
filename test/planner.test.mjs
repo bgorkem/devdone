@@ -12,6 +12,7 @@ import { finance } from "./finance/browser.mjs";
 const planner = pathToFileURL(path.resolve("test/fixtures/planner.html")).href;
 const repeated = pathToFileURL(path.resolve("test/fixtures/repeated-labels.html")).href;
 const rows = pathToFileURL(path.resolve("test/fixtures/rows.html")).href;
+const twoConfirms = pathToFileURL(path.resolve("test/fixtures/two-confirms.html")).href;
 
 const addModel = {
   async complete(req) {
@@ -81,6 +82,18 @@ test("reordered finance fields still add from the live page", async t => {
 test("a value from another row cannot prove the named row", async () => {
   const result = await run(rows, 'Given the page loads, then the "bolts" row shows "2".');
   assert.equal(result.verdict, "fail", result.detail);
+  const subject = await run(rows, 'Given the page loads, then the "bolts" row shows "3".');
+  assert.equal(subject.verdict, "fail", subject.detail);
+});
+
+test("two newly revealed confirmations stay ambiguous even if the dialog text changes", async () => {
+  const result = await run(
+    twoConfirms,
+    'Given 2 bolts were added, then the "bolts" row shows "2".',
+    { model: addModel, budget: new Budget(8000) },
+  );
+  assert.equal(result.verdict, "unmapped", result.detail);
+  assert.match(result.detail ?? "", /ambiguous/);
 });
 
 test("repeated labels stay an explicit ambiguity gap", async () => {

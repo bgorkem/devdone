@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+  <body>
+    <form id="entry">
+      <label>Qty <input name="qty" inputmode="decimal" /></label>
+      <label>Title <input name="title" /></label>
+      <button type="submit">Store</button>
+    </form>
+    <dialog id="confirm">
+      <p>2 bolts ready</p>
+      <button type="button">Confirm store</button>
+      <button type="button">Confirm later</button>
+    </dialog>
+    <script>
+      document.querySelector("#entry").addEventListener("submit", (event) => {
+        event.preventDefault();
+        document.querySelector("#confirm").showModal();
+      });
+    </script>
+  </body>
+</html>

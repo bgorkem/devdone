@@ -34,7 +34,6 @@ export async function executeObservedAdd(
   }
 
   const beforeButtons = buttonNames(await page.observe());
-  const beforeText = await page.read();
   take();
   const submit = await bind(step.target?.purpose ?? "submit-add", "submit");
   await page.perform({ kind: "click", target: submit });
@@ -43,9 +42,7 @@ export async function executeObservedAdd(
   const revealed = (await page.observe()).filter(
     (control) => control.role === "button" && control.name && !beforeButtons.has(control.name),
   );
-  if ((await page.read()) === beforeText && revealed.length > 1) {
-    throw new DiscoveryGap("ambiguous control for revealed action");
-  }
+  if (revealed.length > 1) throw new DiscoveryGap("ambiguous control for revealed action");
   if (revealed.length === 1) {
     take();
     await page.perform({ kind: "click", target: revealed[0]!.name });
