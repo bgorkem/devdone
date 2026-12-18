@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { totalLabel, rowLabel, type Expense } from "./expenses";
 
 export default function App() {
   const [amount, setAmount] = useState("");
@@ -7,6 +8,7 @@ export default function App() {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [expenses, setExpenses] = useState<Expense[]>([]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -16,6 +18,10 @@ export default function App() {
       setConfirmation("");
       return;
     }
+    setExpenses((current) => [
+      ...current,
+      { amount: value, category: category.trim(), date, note: note.trim() },
+    ]);
     setError("");
     setConfirmation("Expense added");
     setAmount("");
@@ -58,6 +64,17 @@ export default function App() {
       </form>
       <section className="expenses" aria-labelledby="expenses-heading">
         <h2 id="expenses-heading">Expenses</h2>
+        <table>
+          <tbody>
+            {expenses.map((expense, index) => (
+              <tr key={`${expense.date}-${expense.category}-${index}`}>
+                <td>{rowLabel(expense)}</td>
+                <td>{expense.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="total">{totalLabel(expenses)}</p>
       </section>
     </main>
   );

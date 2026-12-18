@@ -10,7 +10,8 @@ This file is the working plan. Each stage is its own pull request, chosen and re
 
 - Stage 1, the app shell, is implemented in `reference/finance-tracker/src/`. The criteria are GitHub issue #2.
 - Stage 2, the expense form, is implemented against GitHub issue #5. The branch `feat/expense-form` keeps both commits: the first omits validation and confirmation so DevDone fails, and the second adds them so DevDone passes.
-- Stages 3–7 are not started.
+- Stage 3, the expense list and running total, is implemented on `feat/expense-list-total`.
+- Stages 4–7 are not started.
 - Pull requests run `.github/workflows/devdone.yml` after the finance tracker production build. The verdict is a **DevDone** pull request artifact (with screenshots) and one updated comment for people who do not have the Artifacts preview enabled.
 
 ## Product
