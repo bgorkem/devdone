@@ -20,6 +20,8 @@ devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app>
 devdone --help | --version
 ```
 
+After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npm install` does not link `node_modules/.bin/devdone`, so a bare `devdone` command is not on the path in this checkout.
+
 | Argument | Applies to | Meaning |
 |---|---|---|
 | `-f, --file <path>` | parse, verify | Markdown/text file with Given/When/Then lines. |
@@ -66,8 +68,12 @@ node dist/cli.js verify --file mock/criteria.md --url mock/index.html --headed -
 1. **Read the criteria** from `--file`, `--issue`, or the issue linked from `--pr` (`src/github.ts`).
 2. **Parse Given/When/Then** into clauses (`src/parse-criteria.ts`).
 3. **Map clauses to browser steps** with a phrase-rule table (`src/mapper.ts`). Each criterion starts from a fresh load of the app.
-4. **Capture proof** with Playwright (`src/capture.ts`).
+4. **Capture proof** with Playwright (`src/capture.ts`). The run shows the current Given, When, or Then clause in the top-right of the page (`src/overlay.ts`), so it appears in the window, the screenshots, and the video.
 5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`).
+
+## Step overlay
+
+During a run, DevDone draws the clause it is checking in the top-right corner of the page. The label is a single fixed element, `__devdone_step_overlay`: a bold **Given**, **When**, or **Then**, a middle dot, then the criterion text, truncated with an ellipsis (`max-width: 40vw`). It sits at `top: 12px; right: 12px`, above the page (`z-index: 2147483647`), and ignores pointer events. `setOverlay` updates that same element in place; `hideOverlay` removes it at the end of the run. The page under test does not include this label.
 
 ## Project layout
 
@@ -78,6 +84,7 @@ src/
   github.ts           read an issue / a PR's linked issue via gh
   mapper.ts           Given/When/Then -> Playwright steps (rule-based first version)
   capture.ts          Playwright session, screenshots, video
+  overlay.ts          Given/When/Then step label in the top-right of the page
   report.ts           verdict markdown ("DevDone proven" / "DevDone not proven")
   comment.ts          PR comment via gh, dry run by default
 mock/                        static mock page and sample criteria for trying the CLI
@@ -87,7 +94,7 @@ test/                        parser, mapper and dry-run tests
 
 ## Later: the Finance Tracker reference app
 
-The [reference app](reference/finance-tracker/README.md) is planned as seven stages, each with its own acceptance criteria in `reference/finance-tracker/steps/step-N.md`. It is only a skeleton for now and will be built after the CLI layout is agreed. A deliberate bug can be seeded on a clearly labelled scratch branch later, to show DevDone catching a failed check. No bugs are seeded in this repo.
+The [reference app](reference/finance-tracker/README.md) is planned as seven stages, each with its own acceptance criteria in `reference/finance-tracker/steps/step-N.md`. It is only a skeleton for now and will be built after the CLI layout is agreed. The stage plan, working rules, and remaining CLI work are in [docs/ROADMAP.md](docs/ROADMAP.md). A deliberate bug can be seeded on a clearly labelled scratch branch later, to show DevDone catching a failed check. No bugs are seeded in this repo.
 
 ## Development
 
@@ -95,6 +102,12 @@ The [reference app](reference/finance-tracker/README.md) is planned as seven sta
 npm run typecheck
 npm test
 ```
+
+## Known limitations
+
+- **`--issue` and `--pr` are untested.** `src/github.ts` reads an issue body, or the issue linked from a pull request, with the `gh` CLI. That path has not been run against a real GitHub issue or pull request. Runs checked so far use `--file`.
+- **Proof files are not attached to the comment.** Screenshots and video stay in the output folder. The comment names those paths and says attaching them is still a TODO (`src/report.ts`). `--post` sends the comment text only.
+- **Invoke the CLI with `node dist/cli.js` or `npx devdone`.** Both work after `npm run build`. `npm install` does not create `node_modules/.bin/devdone`.
 
 ## Licence
 
