@@ -10,7 +10,7 @@ This file is the working plan. Each stage is its own pull request, chosen and re
 
 - Stage 1, the app shell, is implemented in `reference/finance-tracker/src/`. The criteria are GitHub issue #2. A local `devdone verify --issue 2 --url http://127.0.0.1:5173` run was **DevDone proven**, 2/2, exit 0. Nothing was posted to GitHub.
 - Stages 2–7 are not started.
-- A GitHub Actions workflow that runs DevDone after a build is the next deferred item.
+- Pull requests run `.github/workflows/devdone.yml` after the finance tracker production build. The verdict is a **DevDone** pull request artifact (with screenshots) and one updated comment for people who do not have the Artifacts preview enabled.
 
 ## Product
 
@@ -60,7 +60,7 @@ From the 16 Dec public-repo readiness review. The README items are documented in
 1. **README (addressed in this change).** The step overlay is described in `README.md` and `mock/README.md`. `src/overlay.ts` is in the project layout. Known limitations now say that `--issue` / `--pr` are untested, that attaching proof files is still a TODO, and that the CLI is run with `node dist/cli.js` or `npx devdone`.
 2. **`.gitignore`, still open.** A custom `--out` path outside `.devdone/` is not ignored. `.env.*` would also ignore a future `.env.example`; `!.env.example` would keep that file.
 3. **Reload flicker, still open.** Every criterion calls `page.goto`, so a headed or video run flashes between criteria. Reloading only when the URL or state must reset is undecided.
-4. **GitHub criteria path, partly open.** `--issue` was run locally against issue #2 for the app shell (proven, 2/2). `--pr` has not been run against a real pull request. A GitHub Actions job that runs DevDone is deferred.
+4. **GitHub criteria path, partly open.** `--issue` was run locally against issue #2 for the app shell (proven, 2/2). The CI workflow uses `--pr` when the pull request closes an issue. A pull request that closes nothing is checked against `reference/finance-tracker/steps/step-1.md`. `--pr` has not yet been observed on a pull request that closes an issue.
 5. **Proof attachment, still open.** `src/report.ts` tells the comment that screenshots and video are local and that attaching them is a TODO. `--post` sends markdown only (`src/comment.ts`).
 6. **Playwright packaging, still open.** Playwright is a devDependency, and the CLI imports it to launch Chromium. A published install that skips devDependencies would not include it. Whether it belongs in `dependencies` is undecided.
 

@@ -1,0 +1,47 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { artifactMarkdown, commentBody, criteriaMode } from "../.github/scripts/devdone-report.mjs";
+
+const doc = {
+  verdict: "pass",
+  url: "http://127.0.0.1:4173",
+  results: [
+    {
+      criterion: { index: 1, raw: 'Given the page loads, then the heading "Finance Tracker" is visible.' },
+      verdict: "pass",
+      screenshot: ".devdone/proof/01-criterion-1-pass.png",
+    },
+    {
+      criterion: { index: 2, raw: "Given a note | with a pipe" },
+      verdict: "fail",
+      detail: "heading is not visible",
+      screenshot: ".devdone/proof/02-criterion-2-fail.png",
+    },
+  ],
+};
+
+test("criteria come from the pull request only when it closes an issue", () => {
+  assert.equal(criteriaMode({ body: "Add the workflow.", closingIssuesReferences: [] }), "file");
+  assert.equal(criteriaMode({ body: "Closes #4", closingIssuesReferences: [] }), "pr");
+  assert.equal(criteriaMode({ body: "", closingIssuesReferences: [{ number: 2 }] }), "pr");
+  assert.equal(criteriaMode({ body: "We closed the gap in the docs." }), "file");
+});
+
+test("artifact table puts the screenshot before the verdict", () => {
+  const { markdown, attachments } = artifactMarkdown(doc);
+  assert.match(markdown, /^## DevDone proven/m);
+  assert.match(markdown, /\| # \| Criterion \| Evidence \| Verdict \|/);
+  assert.match(markdown, /\| 1 \| Given the page loads, then the heading "Finance Tracker" is visible\. \| !\[Criterion 1 pass\]\(\.devdone\/proof\/01-criterion-1-pass\.png\) \| ✅ pass \|/);
+  assert.match(markdown, /\| 2 \| Given a note \\| with a pipe \| !\[Criterion 2 fail\]\(\.devdone\/proof\/02-criterion-2-fail\.png\) \| ❌ fail — heading is not visible \|/);
+  assert.deepEqual(attachments, [
+    ".devdone/proof/01-criterion-1-pass.png",
+    ".devdone/proof/02-criterion-2-fail.png",
+  ]);
+});
+
+test("comment keeps the verdict and a stable marker", () => {
+  const body = commentBody("## DevDone proven\n\n2/2\n");
+  assert.match(body, /<!-- devdone-result -->/);
+  assert.match(body, /Artifacts tab/);
+  assert.match(body, /## DevDone proven/);
+});
