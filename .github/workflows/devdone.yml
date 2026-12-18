@@ -117,6 +117,29 @@ jobs:
               [ -n "$shot" ] && attach+=(--attach "$shot")
             done < .devdone/proof/attachments.txt
           fi
+          gh api -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2026-03-10" \
+            "repos/$REPO/pulls/$PR/artifacts?commit_oid=all" > /tmp/devdone-artifacts.json
+          node --input-type=module << 'EOF'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { priorVersions } from "./.github/scripts/devdone-report.mjs";
+          const arts = JSON.parse(readFileSync("/tmp/devdone-artifacts.json", "utf8"));
+          const prior = priorVersions(arts);
+          prior.forEach((art, index) => {
+            writeFileSync(`/tmp/devdone-prior-${index}.md`, art.body);
+            writeFileSync(`/tmp/devdone-prior-${index}.commit`, art.commit_oid);
+          });
+          writeFileSync("/tmp/devdone-prior-count", String(prior.length));
+          EOF
+          count=$(cat /tmp/devdone-prior-count)
+          echo "replaying $count earlier report(s) as DevDone versions"
+          i=0
+          while [ "$i" -lt "$count" ]; do
+            gh pr-artifact publish "$PR_URL" --repo "$REPO" \
+              --name "DevDone" \
+              --body-file "/tmp/devdone-prior-$i.md" \
+              --commit "$(cat "/tmp/devdone-prior-$i.commit")"
+            i=$((i + 1))
+          done
           gh pr-artifact publish "$PR_URL" \
             --repo "$REPO" \
             --name "DevDone" \

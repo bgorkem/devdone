@@ -88,13 +88,13 @@ src/
   report.ts           verdict markdown ("DevDone proven" / "DevDone not proven")
   comment.ts          PR comment via gh, dry run by default
 mock/                        static mock page and sample criteria for trying the CLI
-reference/finance-tracker/   stage 1 app shell; later stages' criteria in steps/
+reference/finance-tracker/   stages 1–2 (shell and expense form); later criteria in steps/
 test/                        parser, mapper and dry-run tests
 ```
 
 ## Later: the Finance Tracker reference app
 
-The [reference app](reference/finance-tracker/README.md) is seven stages, each with acceptance criteria in `reference/finance-tracker/steps/step-N.md`. Stage 1, the app shell, is implemented. Stages 2–7 are still criteria only. The stage plan, working rules, and remaining CLI work are in [docs/ROADMAP.md](docs/ROADMAP.md). A deliberate bug can be seeded on a clearly labelled scratch branch later, to show DevDone catching a failed check. No bugs are seeded in this repo.
+The [reference app](reference/finance-tracker/README.md) is seven stages, each with acceptance criteria in `reference/finance-tracker/steps/step-N.md`. Stages 1 and 2, the app shell and the expense form, are implemented. Stages 3–7 are still criteria only. The stage plan, working rules, and remaining CLI work are in [docs/ROADMAP.md](docs/ROADMAP.md). A deliberate bug can be seeded on a clearly labelled scratch branch later, to show DevDone catching a failed check. No bugs are seeded in this repo.
 
 ## Development
 
