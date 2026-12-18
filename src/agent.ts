@@ -276,7 +276,12 @@ async function resolveControl(
   hint: DiscoverHint,
 ): Promise<ControlRecord> {
   const cached = state.entry.controls.find((control) => control.purpose === purpose);
-  if (cached && await page.bound(cached)) return cached;
+  if (cached && await page.hintValid(cached)) return cached;
+  if (cached) {
+    state.entry.controls = state.entry.controls.filter((control) => control.purpose !== purpose);
+    state.priorPurposes.add(purpose);
+    state.dirty = true;
+  }
 
   const candidates = await page.observe();
   let chosen = chooseControl(candidates, purpose, hint);

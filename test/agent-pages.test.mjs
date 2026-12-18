@@ -9,11 +9,12 @@ import { criteriaKey, emptyCache, pieceKey } from "../dist/cache.js";
 import { domHash } from "../dist/discover.js";
 import { Budget, ModelFailure } from "../dist/model.js";
 import { parseCriteria } from "../dist/parse-criteria.js";
-import { count } from "../dist/tools.js";
+import { count, locate } from "../dist/tools.js";
 
 const hello = pathToFileURL(path.resolve("test/fixtures/hello.html")).href;
 const twoFields = pathToFileURL(path.resolve("test/fixtures/two-fields.html")).href;
 const note = pathToFileURL(path.resolve("test/fixtures/note.html")).href;
+const twoLists = pathToFileURL(path.resolve("test/fixtures/two-lists.html")).href;
 
 async function run(url, criterion, ctx) {
   const browser = await chromium.launch({ headless: true });
@@ -220,6 +221,109 @@ test("a changed DOM hash keeps the parsed step and reports rediscovery", async (
   }
 });
 
+test("a stale control hint is revalidated against the live page", async () => {
+  const [criterion] = parseCriteria(
+    'Given the page loads, when the form is submitted, then the text "/" is visible.',
+  );
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    await page.goto(twoFields);
+    const cache = emptyCache();
+    cache.entries.push({
+      domHash: await domHash(page),
+      appVersion: null,
+      controls: [
+        {
+          purpose: "submit-add",
+          role: "button",
+          label: "Save",
+          name: "Save",
+          inputType: "text",
+          tag: "button",
+          listLike: false,
+          selector: { by: "role", role: "button", name: "Save" },
+        },
+      ],
+    });
+    cache.scenarios = {
+      [criteriaKey(criterion.raw)]: {
+        pieces: {
+          [pieceKey("when", criterion.when[0])]: {
+            clause: "when",
+            intent: "click",
+            target: { purpose: "submit-add" },
+          },
+        },
+      },
+    };
+    const result = await agentMapper.run(
+      page,
+      {
+        url: twoFields,
+        cache,
+        budget: new Budget(8000),
+        model: {
+          async complete() {
+            throw new Error("a stale hint should rebind without asking the model to reparse");
+          },
+        },
+      },
+      criterion,
+    );
+    assert.equal(result.verdict, "pass", result.detail);
+    assert.equal(result.modelCalls ?? 0, 0);
+    assert.match(result.detail ?? "", /rediscovered: submit-add/);
+    assert.equal(cache.entries[0].controls.find((control) => control.purpose === "submit-add")?.inputType, "submit");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a cached unnamed list hint cannot bind a different collection", async () => {
+  const [criterion] = parseCriteria(
+    'Given the page loads, when the form is submitted, then the text "Hello" is visible.',
+  );
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    await page.goto(twoLists);
+    const cache = emptyCache();
+    cache.entries.push({
+      domHash: await domHash(page),
+      appVersion: null,
+      controls: [
+        {
+          purpose: "list",
+          role: "list",
+          label: "",
+          name: "",
+          inputType: "",
+          tag: "ul",
+          listLike: true,
+          selector: { by: "role", role: "list", name: "" },
+        },
+      ],
+    });
+    cache.scenarios = {
+      [criteriaKey(criterion.raw)]: {
+        pieces: {
+          [pieceKey("when", criterion.when[0])]: {
+            clause: "when",
+            intent: "click",
+            target: { purpose: "list" },
+          },
+        },
+      },
+    };
+    const result = await agentMapper.run(page, { url: twoLists, cache, overlay: false, budget: new Budget(8000) }, criterion);
+    assert.notEqual(result.verdict, "pass", result.detail);
+    assert.equal(await page.locator("ol li").count(), 1);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a fresh context does not keep what the previous page saved", async () => {
   const session = await startProofSession({ outDir: ".devdone/isolation", video: false });
   try {
@@ -236,6 +340,22 @@ test("a fresh context does not keep what the previous page saved", async () => {
     await second.close();
   } finally {
     await session.close();
+  }
+});
+
+test("a cached grid hint locates the grid, not a nearby table", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <table><tbody><tr><td>other</td></tr></tbody></table>
+      <div role="grid" aria-label="Parts"><div role="row"><div role="gridcell">bolts</div></div></div>
+    `);
+    const grid = { role: "grid", name: "Parts", tag: "div", listLike: true };
+    assert.equal(await locate(page, grid).count(), 1);
+    assert.equal(await locate(page, { role: "table", name: "", tag: "table", listLike: true }).count(), 1);
+  } finally {
+    await browser.close();
   }
 });
 

@@ -25,8 +25,13 @@ export interface CacheEntry {
   controls: ControlRecord[];
 }
 
+export const CACHE_VERSION = 2;
+export const CAPABILITY_VERSION = 1;
+
 export interface CacheFile {
-  version: 1;
+  version: 1 | 2;
+  /** Binding-hint schema. A mismatch drops control maps and keeps parsed steps. */
+  capabilityVersion?: number;
   /** Parsed steps, keyed by the criterion text. A DOM change does not drop these. */
   scenarios: Record<string, ScenarioRecord>;
   /** Control maps. Only the hash of the page just seen is kept. */
@@ -34,7 +39,7 @@ export interface CacheFile {
 }
 
 export function emptyCache(): CacheFile {
-  return { version: 1, scenarios: {}, entries: [] };
+  return { version: CACHE_VERSION, capabilityVersion: CAPABILITY_VERSION, scenarios: {}, entries: [] };
 }
 
 export function criteriaKey(raw: string): string {
@@ -68,13 +73,15 @@ export async function loadCache(file: string): Promise<CacheFile> {
   }
   const parsed = JSON.parse(raw) as {
     version?: number;
+    capabilityVersion?: number;
     scenarios?: CacheFile["scenarios"];
     entries?: Array<CacheEntry & { scenarios?: CacheFile["scenarios"] }>;
   };
-  if (parsed.version !== 1 || !Array.isArray(parsed.entries)) {
-    throw new Error(`cache file ${file} is not a version 1 DevDone cache`);
+  if ((parsed.version !== 1 && parsed.version !== 2) || !Array.isArray(parsed.entries)) {
+    throw new Error(`cache file ${file} is not a supported DevDone cache`);
   }
   const scenarios: CacheFile["scenarios"] = { ...(parsed.scenarios ?? {}) };
+  const staleHints = parsed.version !== 2 || parsed.capabilityVersion !== CAPABILITY_VERSION;
   const entries = parsed.entries.map((entry) => {
     for (const [key, scenario] of Object.entries(entry.scenarios ?? {})) {
       if (!scenarios[key]) scenarios[key] = scenario;
@@ -82,16 +89,18 @@ export async function loadCache(file: string): Promise<CacheFile> {
     return {
       domHash: entry.domHash,
       appVersion: entry.appVersion ?? null,
-      controls: Array.isArray(entry.controls) ? entry.controls : [],
+      // Version 1 maps and older capability schemas are hints only after a live rebind.
+      controls: staleHints ? [] : Array.isArray(entry.controls) ? entry.controls : [],
     };
   });
-  return { version: 1, scenarios, entries };
+  return { version: CACHE_VERSION, capabilityVersion: CAPABILITY_VERSION, scenarios, entries };
 }
 
 export async function saveCache(file: string, cache: CacheFile): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const stable: CacheFile = {
-    version: 1,
+    version: CACHE_VERSION,
+    capabilityVersion: CAPABILITY_VERSION,
     scenarios: sortScenarios(cache.scenarios ?? {}),
     entries: [...cache.entries]
       .sort((a, b) => a.domHash.localeCompare(b.domHash))

@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+  <body>
+    <ol>
+      <li>first</li>
+    </ol>
+    <ul>
+      <li>second</li>
+    </ul>
+    <button type="button">Save</button>
+    <script>
+      document.querySelector("button").addEventListener("click", () => {
+        document.body.dataset.clicked = document.querySelector("ol") ? "ol-present" : "missing";
+      });
+    </script>
+  </body>
+</html>
