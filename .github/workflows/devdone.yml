@@ -94,8 +94,20 @@ jobs:
         if: always() && hashFiles('.devdone/proof/verdict.json') != ''
         run: node .github/scripts/devdone-report.mjs .devdone/proof/verdict.json .devdone/proof
 
+      - name: Upload the proof bundle
+        if: always() && hashFiles('.devdone/proof/verdict.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdone-proof
+          path: .devdone/proof
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Fork pull requests receive a read-only token even when this workflow
+      # requests write. Publishing is limited to pull requests opened from
+      # this repository, so a fork run is red only when DevDone itself fails.
       - name: Publish the DevDone pull request artifact
-        if: always() && hashFiles('.devdone/proof/artifact.md') != ''
+        if: always() && hashFiles('.devdone/proof/artifact.md') != '' && github.event.pull_request.head.repo.full_name == github.repository
         id: artifact
         run: |
           gh extension install github/gh-pr-artifact --force
@@ -113,7 +125,7 @@ jobs:
             "${attach[@]}"
 
       - name: Update the pull request comment
-        if: always() && hashFiles('.devdone/proof/comment.md') != ''
+        if: always() && hashFiles('.devdone/proof/comment.md') != '' && github.event.pull_request.head.repo.full_name == github.repository
         run: |
           jq -Rs '{body: .}' .devdone/proof/comment.md > /tmp/devdone-comment.json
           existing=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[] | select(.body | contains("<!-- devdone-result -->")) | .id' | head -n 1)
@@ -122,6 +134,10 @@ jobs:
           else
             gh api -X POST "repos/$REPO/issues/$PR/comments" --input /tmp/devdone-comment.json
           fi
+
+      - name: Note fork runs cannot publish
+        if: always() && github.event.pull_request.head.repo.full_name != github.repository
+        run: echo "Fork pull request. The proof zip is the devdone-proof workflow artifact. No pull request artifact or comment was published."
 
       - name: Report the DevDone exit code
         if: always()

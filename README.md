@@ -103,7 +103,7 @@ npm run typecheck
 npm test
 ```
 
-Pull requests run [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml). After the finance tracker production build, DevDone checks the issue the pull request closes, or `reference/finance-tracker/steps/step-1.md` when it does not close one. The verdict is published as a **DevDone** report on the pull request's Artifacts tab, with a screenshot in each row, and the same verdict is kept up to date in one pull request comment for people who do not have that preview enabled.
+Pull requests run [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml). After the finance tracker production build, DevDone checks the issue the pull request closes, or `reference/finance-tracker/steps/step-1.md` when it does not close one. The verdict is published as a **DevDone** report on the pull request's Artifacts tab, with a screenshot in each row, and the same verdict is kept up to date in one pull request comment for people who do not have that preview enabled. A pull request from a fork still runs the check and uploads the proof as the `devdone-proof` workflow artifact. It does not publish the pull request artifact or the comment, because that run cannot write.
 
 ## Known limitations
 
