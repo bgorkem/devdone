@@ -20,6 +20,15 @@ export function browserSession(page: Page) {
     read: () => read(page),
     dialogOpen: () => page.locator("dialog[open], [role='dialog'], [role='alertdialog']").filter({visible:true}).count().then(n => n > 0),
     bound: async (control: ControlRecord) => await locate(page, control).count() === 1,
+    hintValid: async (control: ControlRecord) => {
+      if (await locate(page, control).count() !== 1) return false;
+      const matches = (await listControls(page)).filter((candidate) =>
+        candidate.role === control.role &&
+        candidate.name === control.name &&
+        candidate.inputType === control.inputType &&
+        candidate.tag === control.tag);
+      return matches.length === 1;
+    },
     verifySource: (text: string) => verifySource(page, text),
     async perform(action: Action) {
       if (action.kind === "reload") return reload(page);

@@ -220,6 +220,65 @@ test("a changed DOM hash keeps the parsed step and reports rediscovery", async (
   }
 });
 
+test("a stale control hint is revalidated against the live page", async () => {
+  const [criterion] = parseCriteria(
+    'Given the page loads, when the form is submitted, then the text "/" is visible.',
+  );
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    await page.goto(twoFields);
+    const cache = emptyCache();
+    cache.entries.push({
+      domHash: await domHash(page),
+      appVersion: null,
+      controls: [
+        {
+          purpose: "submit-add",
+          role: "button",
+          label: "Save",
+          name: "Save",
+          inputType: "text",
+          tag: "button",
+          listLike: false,
+          selector: { by: "role", role: "button", name: "Save" },
+        },
+      ],
+    });
+    cache.scenarios = {
+      [criteriaKey(criterion.raw)]: {
+        pieces: {
+          [pieceKey("when", criterion.when[0])]: {
+            clause: "when",
+            intent: "click",
+            target: { purpose: "submit-add" },
+          },
+        },
+      },
+    };
+    const result = await agentMapper.run(
+      page,
+      {
+        url: twoFields,
+        cache,
+        budget: new Budget(8000),
+        model: {
+          async complete() {
+            throw new Error("a stale hint should rebind without asking the model to reparse");
+          },
+        },
+      },
+      criterion,
+    );
+    assert.equal(result.verdict, "pass", result.detail);
+    assert.equal(result.modelCalls ?? 0, 0);
+    assert.match(result.detail ?? "", /rediscovered: submit-add/);
+    assert.equal(cache.entries[0].controls.find((control) => control.purpose === "submit-add")?.inputType, "submit");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a fresh context does not keep what the previous page saved", async () => {
   const session = await startProofSession({ outDir: ".devdone/isolation", video: false });
   try {
