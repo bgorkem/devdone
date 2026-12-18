@@ -73,7 +73,7 @@ The application is unknown. Do not invent selectors or field labels.
 Given and When are actions only: add-item, click, fill, reload.
 Then is an assertion only: text-visible, number-equals, row-count, row-contains.
 Prefer a concrete intent. Return {"unresolved":true} only when none of the shapes fit. Do not return a no-op.
-"2 red widgets were added" is add-item. item.value is the JSON number 2, item.name is "red widgets", item.unit is the unit when one is stated.
+"2 red widgets were added" is add-item. item.value is the JSON number 2, item.name is "red widgets", item.unit is the unit when one is stated. The CLI binds that request to the controls currently on the page.
 A quantity written with a currency sign is still a number in item.value. Put the sign's unit in item.unit.
 "the page is reloaded" is reload.
 "Save is clicked" is click with target.name "Save".

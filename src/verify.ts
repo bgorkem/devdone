@@ -23,6 +23,20 @@ export async function verifySource(page: Page, text: string) {
     return {status:"ok"} as const;
   }
 
+  const sameRow = /^(?:the )?"([^"]+)" row (?:shows|contains) "([^"]+)"$/i.exec(text);
+  if (sameRow) {
+    const collection = page.getByRole("list").or(page.getByRole("table")).or(page.getByRole("grid"));
+    await expectVisible(collection, "one visible list or table");
+    const items = collection.getByRole("row").or(collection.getByRole("listitem"));
+    const matches = await items.evaluateAll((rows, expected) => rows.some(row => {
+      if (!(row instanceof HTMLElement) || !row.checkVisibility({visibilityProperty:true})) return false;
+      const text = row.innerText.replace(/\s+/g, " ").trim();
+      return text.includes(expected[0]!) && text.includes(expected[1]!);
+    }), [sameRow[1]!, sameRow[2]!] as const);
+    if (!matches) throw new AssertionFailed(`no row contains both "${sameRow[1]}" and "${sameRow[2]}"`);
+    return {status:"ok"} as const;
+  }
+
   const number = /^(?:the )?([\p{L}][\p{L} -]*?) (?:is|reads|equals) (\p{Sc}?)(-?\d+(?:\.\d+)?)$/iu.exec(text);
   if (number) {
     const [, name, unit, expected] = number;

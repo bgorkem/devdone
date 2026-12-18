@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+  <body>
+    <h1>Parts desk</h1>
+    <form id="entry">
+      <label>Qty <input name="qty" inputmode="decimal" /></label>
+      <label>Title <input name="title" /></label>
+      <button type="submit">Store</button>
+    </form>
+    <dialog id="confirm">
+      <p>Store this part?</p>
+      <button type="button" id="confirm-store">Confirm store</button>
+    </dialog>
+    <table>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="status" role="status" hidden></p>
+    <script>
+      const rows = document.querySelector("#rows");
+      const status = document.querySelector("#status");
+      const dialog = document.querySelector("#confirm");
+      let pending = null;
+      document.querySelector("#entry").addEventListener("submit", (event) => {
+        event.preventDefault();
+        pending = {
+          qty: event.target.qty.value,
+          title: event.target.title.value,
+        };
+        dialog.showModal();
+      });
+      document.querySelector("#confirm-store").addEventListener("click", () => {
+        dialog.close();
+        const item = pending;
+        pending = null;
+        setTimeout(() => {
+          const row = document.createElement("tr");
+          row.innerHTML = "<td>" + item.title + "</td><td>" + item.qty + "</td>";
+          rows.append(row);
+          status.hidden = false;
+          status.textContent = item.qty + " " + item.title;
+        }, 250);
+      });
+    </script>
+  </body>
+</html>

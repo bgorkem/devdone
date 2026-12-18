@@ -26,6 +26,7 @@ export async function listControls(page: Page): Promise<ControlCandidate[]> {
     for (const el of els) {
       if (!(el instanceof HTMLElement)) continue;
       if (el.id === "__devdone_step_overlay") continue;
+      if (!el.checkVisibility({ visibilityProperty: true })) continue;
       const tag = el.tagName.toLowerCase();
       const inputType = el instanceof HTMLInputElement ? el.type : "";
       const buttonType = el instanceof HTMLButtonElement ? el.type : "";

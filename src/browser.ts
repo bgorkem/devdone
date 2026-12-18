@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import type { Action, Check } from "./mapper.js";
-import { button, clickable, field, locate, openApp, reload, count, AssertionFailed,
+import { button, clickable, field, locate, openApp, read, reload, count, AssertionFailed,
   expectTextHidden, expectTextVisible, expectVisible } from "./tools.js";
 import { checkCleared, verifySource } from "./verify.js";
 import { setOverlay } from "./overlay.js";
@@ -17,6 +17,7 @@ export function browserSession(page: Page) {
     delay: (ms: number) => page.waitForTimeout(ms),
     hash: () => domHash(page),
     observe: () => listControls(page),
+    read: () => read(page),
     bound: async (control: ControlRecord) => await locate(page, control).count() === 1,
     verifySource: (text: string) => verifySource(page, text),
     async perform(action: Action) {
