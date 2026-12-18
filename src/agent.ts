@@ -13,7 +13,6 @@ import { chooseControl, listControls, rankCandidates, domHash, type ControlCandi
 import {
   beginCriterion,
   runRulePiece,
-  splitConjunctions,
   type RunContext,
   type StepMapper,
 } from "./mapper.js";
@@ -29,7 +28,7 @@ import {
   reload,
 } from "./tools.js";
 import { verifySource } from "./verify.js";
-import type { CriterionResult } from "./types.js";
+import type { CriterionResult, StepResult } from "./types.js";
 
 type Clause = "given" | "when" | "then";
 
@@ -67,8 +66,14 @@ export const agentMapper: StepMapper = {
     if (ctx.overlay !== false) await setOverlay(page, shorten(criterion.raw), clauseName(first));
     await openApp(page, ctx.url);
     if (ctx.overlay !== false) await setOverlay(page, shorten(criterion.raw), clauseName(first));
-    if (criterion.then.length === 0) {
-      return { criterion, verdict: "unmapped", detail: "criterion has no Then clause" };
+    const steps: StepResult[] = criterion.steps.map(s => ({...s, status:"blocked"}));
+    const unsupported = steps.filter(s => s.clause === "unsupported");
+    if (unsupported.length || steps.at(-1)?.clause !== "then") {
+      for (const s of unsupported) s.status = "unmapped";
+      const detail = unsupported.length
+        ? unsupported.map(s => `unsupported instruction at line ${s.line}: ${s.text}`).join("; ")
+        : "criterion has no final Then clause";
+      return { criterion, steps, verdict: "unmapped", detail };
     }
 
     const cache = ctx.cache ?? emptyCache();
@@ -106,68 +111,39 @@ export const agentMapper: StepMapper = {
     const scenarioHit = scenario !== undefined;
     const learned: Record<string, StructuredStep> = {};
 
-    const clauses: [Clause, string[]][] = [
-      ["given", criterion.given],
-      ["when", criterion.when],
-      ["then", criterion.then],
-    ];
-    try {
-      for (const [clause, texts] of clauses) {
-        for (const text of texts) {
-          const pieces = splitConjunctions(text);
-          const parts = pieces.length > 0 ? pieces : [text];
-          for (const piece of parts) {
-            if (ctx.overlay !== false) await setOverlay(page, shorten(criterion.raw), clauseName(clause));
-            // Neither a cached step nor a model translation may weaken the source assertion.
-            if (clause === "then") {
-              const check = await verifySource(page, piece) ?? await runRulePiece(page, ctx, clause, piece);
-              if (check.status !== "ok") {
-                return { criterion, verdict: check.status, detail: check.detail, modelCalls: state.modelCalls };
-              }
-              continue;
-            }
-            const cached = playableStep(scenario?.pieces[pieceKey(clause, piece)], clause);
-            if (cached) {
-              const previous = state.allowModel;
-              state.allowModel = false;
-              try {
-                await executeStep(page, ctx, state, cached);
-              } finally {
-                state.allowModel = previous;
-              }
-              if (ctx.delayMs) await page.waitForTimeout(ctx.delayMs);
-              continue;
-            }
-            if (scenarioHit) {
-              const rule = await runRulePiece(page, ctx, clause, piece);
-              if (rule.status === "fail") {
-                return { criterion, verdict: "fail", detail: rule.detail, modelCalls: state.modelCalls };
-              }
-              if (rule.status === "unmapped") {
-                return { criterion, verdict: "unmapped", detail: rule.detail, modelCalls: state.modelCalls };
-              }
-              if (ctx.delayMs) await page.waitForTimeout(ctx.delayMs);
-              continue;
-            }
-            const outcome = await resolvePiece(page, ctx, state, budget, clause, piece, learned);
-            if (outcome.verdict) {
-              if (state.dirty && ctx.cachePath) await saveCache(ctx.cachePath, cache);
-              return { criterion, verdict: outcome.verdict, detail: outcome.detail, modelCalls: state.modelCalls };
-            }
-            if (ctx.delayMs) await page.waitForTimeout(ctx.delayMs);
+    for (const step of steps) {
+      const {clause, text: piece} = step;
+      if (clause === "unsupported") throw new Error("unsupported instruction escaped preflight");
+      try {
+        if (ctx.overlay !== false) await setOverlay(page, shorten(piece), clauseName(clause));
+        const cached = playableStep(scenario?.pieces[pieceKey(clause, piece)], clause);
+        if (clause === "then" || (scenarioHit && !cached)) {
+          const result = (clause === "then" ? await verifySource(page, piece) : undefined)
+            ?? await runRulePiece(page, ctx, clause, piece);
+          step.status = result.status === "ok" ? "pass" : result.status;
+          step.detail = result.detail;
+        } else if (cached) {
+          state.allowModel = false;
+          try {
+            await executeStep(page, ctx, state, cached);
+          } finally {
+            state.allowModel = true;
           }
+          step.status = "pass";
+        } else {
+          const outcome = await resolvePiece(page, ctx, state, budget, clause, piece, learned);
+          step.status = outcome.verdict ?? "pass";
+          step.detail = outcome.detail;
         }
+      } catch (err) {
+        step.status = err instanceof DiscoveryGap ? "unmapped" : err instanceof AssertionFailed ? "fail" : "error";
+        step.detail = err instanceof Error ? err.message.split("\n")[0] : "error";
       }
-    } catch (err) {
-      if (state.dirty && ctx.cachePath) await saveCache(ctx.cachePath, cache);
-      if (err instanceof AssertionFailed) {
-        return { criterion, verdict: "fail", detail: err.message, modelCalls: state.modelCalls };
+      if (step.status !== "pass") {
+        if (state.dirty && ctx.cachePath) await saveCache(ctx.cachePath, cache);
+        return {criterion, steps, verdict:step.status, detail:step.detail, modelCalls:state.modelCalls};
       }
-      if (err instanceof DiscoveryGap) {
-        return { criterion, verdict: "unmapped", detail: err.message, modelCalls: state.modelCalls };
-      }
-      const message = err instanceof Error ? err.message.split("\n")[0] ?? "error" : "error";
-      return { criterion, verdict: "fail", detail: message, modelCalls: state.modelCalls };
+      if (ctx.delayMs) await page.waitForTimeout(ctx.delayMs);
     }
 
     if (!scenarioHit) {
@@ -178,6 +154,7 @@ export const agentMapper: StepMapper = {
     const rediscovered = [...new Set(state.rediscovered)];
     return {
       criterion,
+      steps,
       verdict: "pass",
       modelCalls: state.modelCalls,
       ...(rediscovered.length ? { detail: `rediscovered: ${rediscovered.join(", ")}` } : {}),

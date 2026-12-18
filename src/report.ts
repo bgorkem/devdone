@@ -24,9 +24,15 @@ export function formatComment(run: RunResult): string {
   lines.push("| # | Criterion | Verdict |");
   lines.push("|---|---|---|");
   for (const r of run.results) {
-    const text = r.criterion.raw.replace(/\|/g, "\\|");
+    const text = r.criterion.raw.replace(/\|/g, "\\|").replace(/\n/g, "<br>");
     const verdict = `${ICON[r.verdict] ?? ""} ${r.verdict}${r.detail ? ` — ${r.detail.replace(/\|/g, "\\|")}` : ""}`;
     lines.push(`| ${r.criterion.index} | ${text} | ${verdict} |`);
+  }
+  lines.push("");
+  for (const r of run.results) {
+    for (const step of r.steps) {
+      lines.push(`- ${step.id} (line ${step.line}) **${step.status}** · ${step.clause}: ${step.text}`);
+    }
   }
   lines.push("");
   const shots = run.results.filter((r) => r.screenshot).map((r) => r.screenshot!);
