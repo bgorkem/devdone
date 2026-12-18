@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -17,15 +17,18 @@ const step4 = await readFile("reference/finance-tracker/steps/step-4.md", "utf8"
 
 let preview;
 
+const financeDir = "reference/finance-tracker";
+
 describe("finance tracker step 4", { concurrency: 1 }, () => {
   before(async () => {
-    await exec("npm", ["run", "build"], { cwd: "reference/finance-tracker" });
+    await ensureFinanceDeps();
+    await exec("npm", ["run", "build"], { cwd: financeDir });
     preview = spawn("npx", ["vite", "preview", "--host", "127.0.0.1", "--port", "4174", "--strictPort"], {
-      cwd: "reference/finance-tracker",
+      cwd: financeDir,
       stdio: "ignore",
     });
     await waitFor(url);
-  });
+  }, { timeout: 180000 });
   after(() => preview?.kill("SIGTERM"));
 
   test("step 4 passes from the model once, then from the cache with no model calls", { timeout: 180000 }, async () => {
@@ -185,9 +188,20 @@ async function runCriteria(criteria, ctx) {
   return results;
 }
 
+async function ensureFinanceDeps() {
+  const vite = path.join(financeDir, "node_modules/vite/package.json");
+  const installed = await access(vite).then(() => true).catch(() => false);
+  if (!installed) await exec("npm", ["ci"], { cwd: financeDir });
+}
+
 function exec(cmd, args, opts) {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, opts, (err, stdout, stderr) => (err ? reject(err) : resolve({ stdout, stderr })));
+    execFile(cmd, args, { ...opts, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (!err) return resolve({ stdout, stderr });
+      const output = `${stdout ?? ""}${stderr ?? ""}`.trim();
+      if (output) err.message = `${err.message}\n${output}`;
+      reject(err);
+    });
   });
 }
 
