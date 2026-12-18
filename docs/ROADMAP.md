@@ -36,12 +36,12 @@ Checked again while writing this file:
 - Commands: `devdone parse --file|--issue [--repo]` and `devdone verify (--file|--issue|--pr) --url <app> [--out] [--video] [--headed] [--delay <ms>] [--repo] [--pr] [--post]`.
 - Exit codes: `0` proven, `1` error, `2` no criteria, `3` not proven.
 - Default proof directory: `.devdone/proof`. A PR comment is a dry run unless `--post` is passed.
-- Runtime dependencies: none. Dev dependencies: `playwright`, `typescript`, `@types/node`.
+- `package.json` has no `dependencies`. Dev dependencies are `playwright`, `typescript`, and `@types/node`, so a checkout `npm install` includes Playwright. `src/capture.ts` imports Playwright when a run starts. A published install that omits devDependencies would not include it. Moving Playwright to `dependencies` is an open packaging decision.
 - Verdict marks: `✅ pass`, `❌ fail`, `⚪️ unmapped`, `⚠️ error`.
 - `--delay <ms>` defaults to `0` and pauses after each mapped step and after each criterion.
 - Step overlay (`src/overlay.ts`): one fixed div, `__devdone_step_overlay`, at `top: 12px; right: 12px`, `z-index: 2147483647`, `pointer-events: none`, `max-width: 40vw`, nowrap with ellipsis. `setOverlay` renders `<strong>Given|When|Then</strong> · <criterion text>`. `hideOverlay` removes it.
 - `npm test`: 7 tests, all passing (`test/parse-criteria.test.mjs` covers the parser, conjunction splitting, every finance-tracker step file, the mock criteria, dry-run comments, and the not-proven heading).
-- `node dist/cli.js --version` and `npx devdone --version` both print `0.1.0`. After `npm install`, `node_modules/.bin/` contains Playwright and TypeScript only. `node_modules/.bin/devdone` is not created.
+- After `npm run build`, `node dist/cli.js --version`, `npx --no-install devdone --version`, and `npm exec --offline -- devdone --version` all print `0.1.0` from this checkout (npm 11.21.2). `npm install` does not create `node_modules/.bin/devdone`. `npx` still runs `dist/cli.js` from this package's `bin`.
 - Mock app (`mock/`): static sign-up page. The step label in the top-right is drawn by the CLI. Re-run on 18 Dec 2026, headless: `mock/criteria.md` was **DevDone proven**, 5/5, exit `0`; `mock/criteria-failing.md` was **DevDone not proven**, 2/3, exit `3` (the deliberate wrong heading). A headed run with `--delay` is the watchable demo in the README.
 - Reference app (`reference/finance-tracker/`): Vite + React + TypeScript package skeleton, `index.html`, and `steps/step-1.md` … `steps/step-7.md`. There is no `src/` yet (`index.html` points at `/src/main.tsx`, which is not in the tree). Stage branches were held until the CLI layout was agreed.
 
@@ -56,6 +56,7 @@ From the 16 Dec public-repo readiness review. The README items are documented in
 3. **Reload flicker, still open.** Every criterion calls `page.goto`, so a headed or video run flashes between criteria. Reloading only when the URL or state must reset is undecided.
 4. **GitHub criteria path, still open.** `--issue` and `--pr` call `gh` (`src/github.ts`) and have not been run against a real issue or pull request.
 5. **Proof attachment, still open.** `src/report.ts` tells the comment that screenshots and video are local and that attaching them is a TODO. `--post` sends markdown only (`src/comment.ts`).
+6. **Playwright packaging, still open.** Playwright is a devDependency, and the CLI imports it to launch Chromium. A published install that skips devDependencies would not include it. Whether it belongs in `dependencies` is undecided.
 
 ## CLI work still to do
 
@@ -69,7 +70,8 @@ The GitHub description says the CLI proves acceptance criteria with Playwright a
 
 - Run `--issue` and `--pr` against real issues and pull requests and harden what breaks.
 - When `--post` is used, attach the screenshot or short video to the pull-request comment.
-- Make the `bin` entry usable when the package is installed or linked. Until then, `node dist/cli.js` and `npx devdone` are the ways to run this checkout.
+- Make the `bin` entry usable when the package is installed or linked, so a bare `devdone` command works. In this checkout, after `npm run build`, use `node dist/cli.js` or `npx devdone`. `npx` runs `dist/cli.js` from this package's `bin` without a `node_modules/.bin/devdone` link.
+- Decide whether Playwright stays a devDependency or moves to `dependencies` before publishing. The CLI imports it at run time (`src/capture.ts`).
 
 ## Finance Tracker: seven pull requests
 

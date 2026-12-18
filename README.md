@@ -20,7 +20,7 @@ devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app>
 devdone --help | --version
 ```
 
-After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npm install` does not link `node_modules/.bin/devdone`, so a bare `devdone` command is not on the path in this checkout.
+After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npx` runs this package's `bin` (`dist/cli.js`) even though `npm install` does not create `node_modules/.bin/devdone`, including offline and with `npx --no-install`. A bare `devdone` command is not on the path in this checkout.
 
 | Argument | Applies to | Meaning |
 |---|---|---|
@@ -107,7 +107,8 @@ npm test
 
 - **`--issue` and `--pr` are untested.** `src/github.ts` reads an issue body, or the issue linked from a pull request, with the `gh` CLI. That path has not been run against a real GitHub issue or pull request. Runs checked so far use `--file`.
 - **Proof files are not attached to the comment.** Screenshots and video stay in the output folder. The comment names those paths and says attaching them is still a TODO (`src/report.ts`). `--post` sends the comment text only.
-- **Invoke the CLI with `node dist/cli.js` or `npx devdone`.** Both work after `npm run build`. `npm install` does not create `node_modules/.bin/devdone`.
+- **Invoke the CLI with `node dist/cli.js` or `npx devdone`.** Both work after `npm run build`. `npx` uses this package's `bin` and does not need `node_modules/.bin/devdone` or a copy from the registry. A bare `devdone` command is not on the path.
+- **Playwright is a devDependency.** `npm install` in this repo installs it, and `src/capture.ts` imports it when a run starts. A published install that omits devDependencies would not include it. Moving it to `dependencies` is still open.
 
 ## Licence
 
