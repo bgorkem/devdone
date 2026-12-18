@@ -20,3 +20,20 @@ export function totalOf(expenses: Expense[]): number {
 export function totalLabel(expenses: Expense[]): string {
   return `Total ${formatGBP(totalOf(expenses))}`;
 }
+
+const STORAGE_KEY = "devdone-finance-expenses";
+
+export function loadExpenses(): Expense[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Expense[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveExpenses(expenses: Expense[]): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(expenses));
+}
