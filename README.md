@@ -98,7 +98,8 @@ src/
   comment.ts          PR comment via gh, dry run by default
 mock/                        static mock page and sample criteria for trying the CLI
 reference/finance-tracker/   stages 1–4 (through browser save); later criteria in steps/
-test/                        parser, mapper and dry-run tests
+test/                        unit tests; no Finance Tracker build
+scripts/e2e-finance.mjs      step 4 against the real model (`npm run test:e2e`)
 ```
 
 ## Later: the Finance Tracker reference app
@@ -111,6 +112,8 @@ The [reference app](reference/finance-tracker/README.md) is seven stages, each w
 npm run typecheck
 npm test
 ```
+
+`npm test` does not build or launch the Finance Tracker. That check is `npm run test:e2e`. It needs `DEVDONE_MODEL_API_KEY` and calls the real model against step 4, then runs the same criteria again from the cache.
 
 Pull requests run [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml). After the finance tracker production build, DevDone checks the issue the pull request closes, or `reference/finance-tracker/steps/step-4.md` when it does not close one. The job passes `--cache reference/finance-tracker/devdone-cache.json`. `DEVDONE_MODEL_API_KEY` comes from the repository secret when a cold run needs the model. The verdict is published as a **DevDone** report on the pull request's Artifacts tab, with a screenshot in each row, and the same verdict is kept up to date in one pull request comment for people who do not have that preview enabled. A pull request from a fork still runs the check and uploads the proof as the `devdone-proof` workflow artifact. It does not publish the pull request artifact or the comment, because that run cannot write.
 

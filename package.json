@@ -20,6 +20,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
+    "test:e2e": "npm run build && node scripts/e2e-finance.mjs",
     "devdone": "npm run build && node dist/cli.js",
     "mock": "npm run build && node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock"
   },
