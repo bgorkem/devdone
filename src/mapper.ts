@@ -284,8 +284,11 @@ export const ruleMapper: StepMapper = {
     currentRaw = criterion.raw;
     const first: Clause = criterion.given.length ? "given" : criterion.when.length ? "when" : "then";
     if (showOverlay(ctx)) await setOverlay(page, shorten(criterion.raw), clauseName(first));
-    // Each criterion starts from a fresh load of the app.
+    // Each criterion starts from a fresh load. Drop saved expenses so a
+    // previous criterion does not leak through localStorage.
     await page.goto(ctx.url, { waitUntil: "load" });
+    await page.evaluate(() => localStorage.removeItem("devdone-finance-expenses"));
+    await page.reload({ waitUntil: "load" });
     if (showOverlay(ctx)) await setOverlay(page, shorten(criterion.raw), clauseName(first));
     if (criterion.then.length === 0) {
       return { criterion, verdict: "unmapped", detail: "criterion has no Then clause" };

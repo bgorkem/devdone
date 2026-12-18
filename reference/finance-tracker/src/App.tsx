@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { totalLabel, rowLabel, type Expense } from "./expenses";
+import { useEffect, useState, type FormEvent } from "react";
+import { loadExpenses, saveExpenses, totalLabel, rowLabel, type Expense } from "./expenses";
 
 export default function App() {
   const [amount, setAmount] = useState("");
@@ -8,7 +8,12 @@ export default function App() {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>(() => loadExpenses());
+  const [confirmingClear, setConfirmingClear] = useState(false);
+
+  useEffect(() => {
+    saveExpenses(expenses);
+  }, [expenses]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,7 +68,23 @@ export default function App() {
         ) : null}
       </form>
       <section className="expenses" aria-labelledby="expenses-heading">
-        <h2 id="expenses-heading">Expenses</h2>
+        <div className="expenses-toolbar">
+          <h2 id="expenses-heading">Expenses</h2>
+          <button type="button" onClick={() => setConfirmingClear(true)}>
+            Clear all
+          </button>
+          {confirmingClear ? (
+            <button
+              type="button"
+              onClick={() => {
+                setExpenses([]);
+                setConfirmingClear(false);
+              }}
+            >
+              Confirm clear
+            </button>
+          ) : null}
+        </div>
         <table>
           <tbody>
             {expenses.map((expense, index) => (
