@@ -25,7 +25,7 @@ export interface Criterion {
   sourceFile?: string;
 }
 
-type Verdict = "pass" | "fail" | "unmapped" | "error";
+export type Verdict = "pass" | "fail" | "unmapped" | "error";
 export type StepResult = SourceStep & { status: Verdict | "blocked"; detail?: string };
 
 export interface CriterionResult {
@@ -52,6 +52,8 @@ export interface RunResult {
   modelCalls?: number;
   /** Diff-triage result, present when `verify --triage` ran. */
   triage?: TriageResult;
+  /** Compact evidence-bundle summary. Wired into verify in a later change. */
+  provenance?: ProvenanceSummary;
 }
 
 export type TriageVerdict = "auto-approvable" | "human-review-required" | "blocked";
@@ -71,6 +73,70 @@ export type TriageResult = {
   specFilesModified: string[];
   testFilesModified: string[];
 };
+
+export type ProvenanceArtifactKind = "screenshot" | "video" | "verdict-json" | "verdict-md";
+
+export interface ProvenanceArtifact {
+  kind: ProvenanceArtifactKind;
+  path: string;
+  sha256: string;
+  bytes: number;
+  criterionIndex?: number;
+  specId?: string;
+}
+
+export interface GitProvenance {
+  commitSha: string;
+  branch?: string;
+  dirty: boolean;
+}
+
+export interface SpecProvenance {
+  source: "issue" | "file" | "spec-kit";
+  file?: string;
+  format?: string;
+  sha256: string;
+  specIds: string[];
+}
+
+export interface ContextIsolationAttestation {
+  mode: "isolated-verifier";
+  verifierModel?: string;
+  builderModel?: string;
+  independentModel: boolean;
+  inputsExposed: string[];
+  excluded: string[];
+}
+
+export interface EvidenceManifest {
+  schemaVersion: "1";
+  generatedAt: string;
+  tool: { name: "devdone"; version: string };
+  git?: GitProvenance;
+  spec: SpecProvenance;
+  artifacts: ProvenanceArtifact[];
+  contextIsolation: ContextIsolationAttestation;
+  verdict: {
+    overall: Verdict;
+    triage?: TriageVerdict;
+    criteriaCount: number;
+    passedCount: number;
+  };
+  manifestSha256: string;
+}
+
+/** Compact provenance summary suitable for `RunResult.provenance`. */
+export interface ProvenanceSummary {
+  manifestFile: string;
+  manifestSha256: string;
+  commitSha?: string;
+  specSha256: string;
+  specIds: string[];
+  artifactCount: number;
+  independentModel: boolean;
+  verifierModel?: string;
+  builderModel?: string;
+}
 
 export function overallVerdict(results: CriterionResult[]): Verdict {
   if (results.length === 0) return "error";

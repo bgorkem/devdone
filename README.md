@@ -23,6 +23,7 @@ devdone verify (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr
                [--triage] [--base <ref>] [--policy <path>]
 devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
                [--file <path>] [--repo <owner/name>] [--json]
+devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--json]
 devdone --help | --version
 ```
 
@@ -31,7 +32,7 @@ After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npx` runs
 | Argument | Applies to | Meaning |
 |---|---|---|
 | `-f, --file <path>` | parse, verify, triage | Markdown/text file with acceptance criteria. On triage and `verify --triage`, this path is treated as a spec file. |
-| `--spec <file-or-dir>` | parse, verify, triage | Spec file, or a Spec Kit directory. A directory is resolved to `spec.md` inside it. On triage and `verify --triage`, this path is treated as a spec file. |
+| `--spec <file-or-dir>` | parse, verify, triage, verify-bundle | Spec file, or a Spec Kit directory. A directory is resolved to `spec.md` inside it. On triage and `verify --triage`, this path is treated as a spec file. On `verify-bundle`, hash this file and require it to match `spec.sha256`. |
 | `--format <name>` | parse, verify | Parser to use: `auto`, `gwt`, `ears`, or `spec-kit`. Default `auto`. |
 | `--issue <n>` | parse, verify | GitHub issue whose body holds the criteria (read with your `gh` login). |
 | `--pr <n>` | parse, verify, triage | Pull request. Its linked issue ("Closes #n") supplies the criteria unless `--file`, `--spec`, or `--issue` is given, and it is the PR the comment goes to. `triage --pr` reads that pull request's diff. |
@@ -45,10 +46,11 @@ After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npx` runs
 | `--triage` | verify | Also classify the pull-request or local git diff and attach the result to `verdict.json` and the PR comment. |
 | `--base <ref>` | triage, verify | Local git base ref. The diff is `git diff <base>...HEAD`. On `verify --triage`, `--pr` is used unless `--base` is set explicitly. If neither is given, the base defaults to `main`. |
 | `--policy <path>` | triage, verify | Policy JSON override. Default: `.devdone/policy.json` when that file exists. |
-| `--json` | triage | Print the triage result as JSON. |
+| `--json` | triage, verify-bundle | Print the triage or bundle-verification result as JSON. |
+| `--commit <sha>` | verify-bundle | Require `git.commitSha` in the manifest to match this full SHA or a prefix of at least 7 hex characters. |
 | `-h, --help`, `-v, --version` | | Help and version. |
 
-Exit codes: `0` every criterion passed, `parse` succeeded, or standalone `triage` is `auto-approvable` / `human-review-required`; `1` usage or runtime error; `2` no criteria found; `3` not proven (failed, errored or unmapped), or triage verdict is `blocked`. `verify --triage` also exits `3` when triage is `blocked`, even if every criterion passed.
+Exit codes: `0` every criterion passed, `parse` succeeded, standalone `triage` is `auto-approvable` / `human-review-required`, or `verify-bundle` finds the bundle intact; `1` usage or runtime error, or `verify-bundle` is missing the directory or manifest; `2` no criteria found; `3` not proven (failed, errored or unmapped), triage verdict is `blocked`, or `verify-bundle` found tampering or a `--commit` / `--spec` mismatch. `verify --triage` also exits `3` when triage is `blocked`, even if every criterion passed.
 
 Each `verify` run writes to the output folder:
 - `NN-criterion-N-<verdict>.png`: a screenshot after each criterion
@@ -127,6 +129,17 @@ Policy comes from built-in defaults, then `.devdone/policy.json` when present, t
 
 A matching `blockPaths` rule yields `blocked`. Spec, test, or high-risk changes, including added `.skip` / `.only` / `xit` / `xdescribe` lines, removed `assert` / `expect` lines, and `package.json` lifecycle script edits, yield `human-review-required`. Docs-only Markdown can be `auto-approvable`. Unknown policy fields are rejected.
 
+## Evidence bundles
+
+`devdone verify-bundle <dir>` checks an existing proof directory that already contains `evidence.json` and the hashed artifacts. It recomputes `manifestSha256` and each artifact SHA-256, rejects path traversal and symlink escapes, and can require `--commit` or `--spec` to match the recorded provenance. Exit `0` means the bundle is intact, `3` means tampering or a mismatch, and `1` means the directory or manifest is missing.
+
+```bash
+node dist/cli.js verify-bundle .devdone/proof
+node dist/cli.js verify-bundle .devdone/proof --commit HEADSHA --spec mock/criteria.md --json
+```
+
+`devdone verify` does not write `evidence.json` yet.
+
 What the agent does with the model:
 
 1. **Each clause.** The agent asks the model for one JSON command and sends the current page with the clause. Given and When may `reload`, `click`, `fill`, `select`, or `check`. Then is only `check`. The command names the element by role and accessible name, or by exact text.
@@ -164,6 +177,7 @@ The mock criteria need a model key. Without one, `verify` exits 1.
 4. **Capture proof** with Playwright (`src/capture.ts`). The run shows the current Given, When, or Then clause in the top-right of the page (`src/overlay.ts`), so it appears in the window, the screenshots, and the video.
 5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`). With `--triage`, the same report includes the diff gate.
 6. **Triage** (`src/triage/`): optional deterministic classification of the pull-request or local git diff.
+7. **Evidence bundle** (`src/provenance/`): hash screenshots, video, and verdict files into `evidence.json`. `devdone verify-bundle` recomputes those hashes. `verify` does not write a bundle yet.
 
 ## Design: three layers
 
@@ -182,6 +196,7 @@ src/
   parsers/            pluggable requirement parsers (`gwt`, `ears`, and `spec-kit` adapters)
   github.ts           read an issue / a PR's linked issue / a PR diff via gh
   triage/             deterministic diff policy, parsing, and evaluation
+  provenance/         evidence-bundle hashes, git provenance, and verify-bundle checks
   agent.ts            agent.prove: ask the model for a command, then run it
   model.ts            chat-completions client, retries, and the token budget
   browser.ts          single mutation path; verification is read-only
