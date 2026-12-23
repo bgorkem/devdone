@@ -23,9 +23,11 @@ devdone verify (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr
                [--triage] [--base <ref>] [--policy <path>]
                [--builder-model <model>] [--strict-isolation]
                [--mode <sensor|gate>] [--fail-fast] [--json]
+               [--metrics <path>]
 devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
                [--file <path>] [--repo <owner/name>] [--json]
 devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--digest <sha>] [--json]
+devdone metrics <jsonl-or-dir> [--since <7d|30d|YYYY-MM-DD>] [--mode <sensor|gate|default>] [--json]
 devdone --help | --version
 ```
 
@@ -48,16 +50,19 @@ After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npx` runs
 | `--triage` | verify | Also classify the pull-request or local git diff and attach the result to `verdict.json` and the PR comment. |
 | `--base <ref>` | triage, verify | Local git base ref. The diff is `git diff <base>...HEAD`. On `verify --triage`, `--pr` is used unless `--base` is set explicitly. If neither is given, the base defaults to `main`. |
 | `--policy <path>` | triage, verify | Policy JSON override. Default: `.devdone/policy.json` when that file exists. |
-| `--json` | triage, verify, verify-bundle | Print the triage, verification, or bundle-verification result as JSON. On `verify`, stdout is only that JSON object; progress stays on stderr. |
+| `--json` | triage, verify, verify-bundle, metrics | Print the triage, verification, bundle-verification, or metrics summary as JSON. On `verify`, stdout is only that JSON object; progress stays on stderr. |
 | `--mode <sensor\|gate>` | verify | `sensor` is Loop 4 local/agent repair: write `sensor-feedback.json` and reject `--post`. `gate` is Loop 5 CI: enable `--triage`, turn on `--strict-isolation` when a builder model is set, and append a **DevDone Gate Summary** to `GITHUB_STEP_SUMMARY` when that path is set. Omit `--mode` to keep the default verify behavior. |
 | `--fail-fast` | verify | Stop after the first criterion whose verdict is not `pass`. Records `stoppedEarly` and `skippedCount`. The overall verdict stays not proven and the process exits `3`. |
 | `--commit <sha>` | verify-bundle | Require `git.commitSha` in the manifest to match this full SHA or a prefix of at least 7 hex characters. |
 | `--digest <sha>` | verify-bundle | Require `manifestSha256` to match this 64-character hex digest. Comparison is case-insensitive after trimming. |
 | `--builder-model <model>` | verify | Builder model name recorded in `evidence.json`. When omitted, `DEVDONE_BUILDER_MODEL` is used. |
 | `--strict-isolation` | verify | Exit `3` when the verifier model matches the builder model. Combined with `--triage`, this also prevents `auto-approvable`. |
+| `--metrics <path>` | verify | Append one JSONL factory metrics record after `evidence.json` is written. When omitted, `DEVDONE_METRICS_FILE` is used. |
+| `--since <when>` | metrics | Keep records at or after this cutoff. Accepts `7d`, `30d`, `24h`, or an ISO date such as `2026-12-01`. |
+| `--mode <sensor\|gate\|default>` | metrics | Keep records whose recorded mode matches. `default` is a verify run that omitted `--mode`. |
 | `-h, --help`, `-v, --version` | | Help and version. |
 
-Exit codes: `0` every criterion passed, `parse` succeeded, standalone `triage` is `auto-approvable` / `human-review-required`, or `verify-bundle` finds the bundle intact; `1` usage or runtime error, or `verify-bundle` is missing the directory or manifest; `2` no criteria found; `3` not proven (failed, errored or unmapped), triage verdict is `blocked`, `--strict-isolation` found a matching verifier and builder model, or `verify-bundle` found tampering or a `--commit` / `--spec` / `--digest` mismatch. `verify --triage` also exits `3` when triage is `blocked`, even if every criterion passed.
+Exit codes: `0` every criterion passed, `parse` succeeded, standalone `triage` is `auto-approvable` / `human-review-required`, `verify-bundle` finds the bundle intact, or `metrics` printed a report (including an empty filtered report); `1` usage or runtime error, `verify-bundle` is missing the directory or manifest, or `metrics` is missing the path or cannot parse the ledger; `2` no criteria found; `3` not proven (failed, errored or unmapped), triage verdict is `blocked`, `--strict-isolation` found a matching verifier and builder model, or `verify-bundle` found tampering or a `--commit` / `--spec` / `--digest` mismatch. `verify --triage` also exits `3` when triage is `blocked`, even if every criterion passed.
 
 Each `verify` run writes to the output folder:
 - `NN-criterion-N-<verdict>.png`: a screenshot after each criterion
@@ -80,6 +85,7 @@ Set these as environment variables in the shell, or as repository secrets and va
 | `DEVDONE_MODEL` | Verifier model name. Default `gpt-4o-mini`. |
 | `DEVDONE_MODEL_BUDGET_TOKENS` | Token budget for the run. Default `32000`. After the budget is spent, remaining clauses stay `unmapped`. |
 | `DEVDONE_BUILDER_MODEL` | Optional builder model name. Used when `verify --builder-model` is omitted. |
+| `DEVDONE_METRICS_FILE` | Optional JSONL path. Used when `verify --metrics` is omitted. |
 
 ```bash
 export DEVDONE_MODEL_API_KEY=...          # never commit this
@@ -177,6 +183,22 @@ node dist/cli.js verify --file mock/criteria.md --url mock/index.html --mode sen
 node dist/cli.js verify --file mock/criteria.md --url mock/index.html --mode gate --base main --builder-model gpt-4o
 ```
 
+## Factory metrics
+
+`devdone verify --metrics <path>` appends one JSONL record after `evidence.json` is written. Each line is a `MetricsRecord` with `schemaVersion: "1"`, the run timestamp, mode (`sensor`, `gate`, or `default`), commit / branch / PR when known, criteria counts, overall verdict, optional triage and isolation fields, `modelCalls`, `durationMs`, and `manifestSha256`. When `--metrics` is omitted, `DEVDONE_METRICS_FILE` is used. Parent directories are created as needed. The ledger is append-only.
+
+`devdone metrics <jsonl-or-dir>` aggregates factory KPIs. A `.jsonl` file is read as newline-delimited records. A directory is scanned for proof bundles (`evidence.json` next to `verdict.json`), including nested archive folders, so teams can compute the same report from saved proof without a ledger file. `--since` accepts relative durations (`7d`, `30d`, `24h`) or an ISO date (`2026-12-01`). `--mode` keeps `sensor`, `gate`, or `default` runs. `--json` prints the summary object. An empty match still exits `0` and prints a clear empty report.
+
+The report includes total runs, pass rate, first-pass proof rate (the share of distinct commits or PRs whose first recorded run passed; runs without commit or PR metadata each count as their own group), average sensor retries before a gate pass (`n/a` when no sensor-to-gate sequence exists), triage verdict shares and top triggered rules, median and p95 latency and model calls, and isolation compliance for gate runs and for every run that recorded isolation metadata.
+
+```bash
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --metrics .devdone/metrics.jsonl
+node dist/cli.js metrics .devdone/metrics.jsonl --since 7d --mode gate
+node dist/cli.js metrics .devdone/proof --json
+```
+
+Copy [`templates/devdone-gate.yml`](templates/devdone-gate.yml) into `.github/workflows/` for a drop-in Loop 5 gate. The workflow checks out this repository at `DEVDONE_REF` (pin a tag or commit SHA), runs on `pull_request`, starts the app, runs `devdone verify --mode gate --pr "$PR_NUMBER" --post --metrics .devdone/metrics.jsonl`, uploads `.devdone/proof`, then re-checks the bundle with `devdone verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "$DIGEST"`. `DIGEST` is `manifestSha256` from `evidence.json` (the same value is on `verify --json`).
+
 What the agent does with the model:
 
 1. **Each clause.** The agent asks the model for one JSON command and sends the current page with the clause. Given and When may `reload`, `click`, `fill`, `select`, or `check`. Then is only `check`. The command names the element by role and accessible name, or by exact text.
@@ -215,6 +237,7 @@ The mock criteria need a model key. Without one, `verify` exits 1.
 5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`). With `--triage`, the same report includes the diff gate. `--mode sensor` also writes `sensor-feedback.json`. `--json` prints the machine-readable summary on stdout.
 6. **Triage** (`src/triage/`): optional deterministic classification of the pull-request or local git diff. `--mode gate` turns this on automatically.
 7. **Evidence bundle** (`src/provenance/`): each `verify` run hashes screenshots, video, and `verdict.json` into `evidence.json`. `devdone verify-bundle` recomputes those hashes and can check `--digest`.
+8. **Factory metrics** (`src/metrics/`): optional JSONL ledger and `devdone metrics` KPIs over that ledger or over archived proof directories.
 
 ## Design: three layers
 
@@ -235,6 +258,7 @@ src/
   github.ts           read an issue / a PR's linked issue / a PR diff via gh
   triage/             deterministic diff policy, parsing, and evaluation
   provenance/         evidence-bundle hashes, git provenance, context isolation, and verify-bundle checks
+  metrics/            append-only factory metrics ledger, proof-directory ingestion, and KPI aggregation
   agent.ts            agent.prove: ask the model for a command, then run it
   model.ts            chat-completions client, retries, and the token budget
   browser.ts          single mutation path; verification is read-only
@@ -246,6 +270,7 @@ mock/                        static mock page and sample criteria for trying the
 reference/finance-tracker/   five-stage reference app, through the monthly bar chart
 test/                        unit tests, fixtures, and Finance Tracker browser regressions
 scripts/e2e-finance.mjs      step 4 against the real model (`npm run test:e2e`)
+templates/devdone-gate.yml   drop-in Loop 5 GitHub Actions gate workflow
 ```
 
 ## Finance Tracker reference app

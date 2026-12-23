@@ -40,6 +40,16 @@ import {
   verifyEvidenceBundle,
   writeEvidenceManifest,
 } from "./provenance/index.js";
+import {
+  aggregateMetrics,
+  appendMetricsRecord,
+  buildMetricsRecord,
+  formatMetricsReport,
+  loadMetricsRecords,
+  MetricsUsageError,
+  parseMetricsMode,
+  parseSince,
+} from "./metrics/index.js";
 import type {
   Criterion,
   CriterionResult,
@@ -65,9 +75,12 @@ Usage:
                  [--triage] [--base <ref>] [--policy <path>]
                  [--builder-model <model>] [--strict-isolation]
                  [--mode <sensor|gate>] [--fail-fast] [--json]
+                 [--metrics <path>]
   devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
                  [--repo <owner/name>] [--json]
   devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--digest <sha>] [--json]
+  devdone metrics <jsonl-or-dir> [--since <7d|30d|YYYY-MM-DD>]
+                  [--mode <sensor|gate|default>] [--json]
   devdone --help | --version
 
 Commands:
@@ -85,6 +98,8 @@ Commands:
   verify-bundle
             Recompute hashes for an evidence bundle directory and check
             evidence.json. Does not run verify or write a new bundle.
+  metrics   Aggregate factory KPIs from a JSONL ledger or from archived
+            proof directories that contain evidence.json and verdict.json.
 
 Criteria source (pick one):
   -f, --file <path>    Markdown/text file with Given/When/Then lines.
@@ -162,10 +177,25 @@ Evidence bundle:
                        64-character hex digest (case-insensitive).
       --json           Print the verify-bundle result as JSON.
 
+Factory metrics:
+      --metrics <path> On verify, append one JSONL metrics record after
+                       evidence.json is written. Falls back to
+                       DEVDONE_METRICS_FILE when the flag is omitted.
+      --since <when>   On metrics, keep records at or after this cutoff.
+                       Accepts 7d, 30d, 24h, or an ISO date like 2026-12-01.
+      --mode <name>    On metrics, keep records whose mode is sensor, gate,
+                       or default.
+      --json           On metrics, print the aggregated summary as JSON.
+                       Copy templates/devdone-gate.yml for a drop-in Loop 5
+                       GitHub Actions gate that records --metrics and then
+                       runs verify-bundle with --commit and --digest.
+
 Exit codes:
   0  every criterion passed ("DevDone proven"), parse succeeded, triage is
-     auto-approvable / human-review-required, or the evidence bundle is intact
-  1  usage or runtime error, or verify-bundle is missing the directory or manifest
+     auto-approvable / human-review-required, the evidence bundle is intact,
+     or metrics printed a report (including an empty filtered report)
+  1  usage or runtime error, verify-bundle is missing the directory or
+     manifest, or metrics is missing the path or cannot parse the ledger
   2  no criteria found
   3  not proven (a criterion failed, errored, or could not be mapped),
      triage verdict is blocked, --strict-isolation found a matching model,
@@ -180,6 +210,7 @@ async function main(argv: string[]): Promise<number> {
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
+      tokens: true,
       options: {
         file: { type: "string", short: "f" },
         spec: { type: "string" },
@@ -203,6 +234,8 @@ async function main(argv: string[]): Promise<number> {
         "strict-isolation": { type: "boolean", default: false },
         mode: { type: "string" },
         "fail-fast": { type: "boolean", default: false },
+        metrics: { type: "string" },
+        since: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
         version: { type: "boolean", short: "v", default: false },
       },
@@ -210,7 +243,7 @@ async function main(argv: string[]): Promise<number> {
   } catch (err) {
     throw new UsageError((err as Error).message);
   }
-  const { values, positionals } = parsed;
+  const { values, positionals, tokens } = parsed;
 
   if (values.version) {
     console.log(VERSION);
@@ -221,9 +254,15 @@ async function main(argv: string[]): Promise<number> {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
-  if (command !== "verify") {
+  if (command !== "verify" && command !== "metrics") {
     if (values.mode !== undefined) throw new UsageError("--mode is only valid with verify.");
+  }
+  if (command !== "verify") {
     if (values["fail-fast"]) throw new UsageError("--fail-fast is only valid with verify.");
+    if (values.metrics !== undefined) throw new UsageError("--metrics is only valid with verify.");
+  }
+  if (command !== "metrics" && values.since !== undefined) {
+    throw new UsageError("--since is only valid with metrics.");
   }
   if (command === "verify-bundle") {
     return runVerifyBundleCommand({
@@ -233,6 +272,16 @@ async function main(argv: string[]): Promise<number> {
       specPath: values.spec,
       digest: values.digest,
       json: values.json === true,
+    });
+  }
+  if (command === "metrics") {
+    return runMetricsCommand({
+      target: positionals[1],
+      extra: positionals[2],
+      since: values.since,
+      mode: values.mode,
+      json: values.json === true,
+      unsupported: unsupportedMetricsFlags(tokens ?? []),
     });
   }
   if (positionals.length > 1) throw new UsageError(`Unexpected argument: ${positionals[1]}`);
@@ -294,6 +343,9 @@ async function main(argv: string[]): Promise<number> {
     if (values.triage || verifyMode === "gate") validateVerifyTriageFlags(values.base, values.policy);
     if (values["builder-model"] !== undefined && !values["builder-model"].trim()) {
       throw new UsageError("--builder-model needs a model name.");
+    }
+    if (values.metrics !== undefined && !values.metrics.trim()) {
+      throw new UsageError("--metrics needs a path.");
     }
   }
 
@@ -464,6 +516,37 @@ async function main(argv: string[]): Promise<number> {
   };
   const durationMs = durationMsBetween(startedAt, finishedAt);
   const manifestSha256 = rebuilt.summary.manifestSha256;
+  const metricsPath = metricsFileFrom(values.metrics);
+  if (metricsPath) {
+    const failedCount = results.filter((result) => result.verdict !== "pass").length;
+    try {
+      await appendMetricsRecord(
+        metricsPath,
+        buildMetricsRecord({
+          timestamp: finishedAt,
+          mode: verifyMode,
+          commitSha: rebuilt.manifest.git?.commitSha ?? run.provenance?.commitSha,
+          branch: rebuilt.manifest.git?.branch,
+          pr,
+          specFormat,
+          criteriaCount: criteria.length,
+          passedCount: passed,
+          failedCount,
+          overall,
+          stoppedEarly: failFast ? stoppedEarly : undefined,
+          triage,
+          independentModel,
+          isolationViolation,
+          modelCalls,
+          durationMs,
+          manifestSha256,
+        }),
+      );
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new UsageError(`Could not append metrics record to "${metricsPath}": ${detail}`);
+    }
+  }
 
   if (verifyMode === "sensor") {
     const feedback = buildSensorFeedback({
@@ -634,6 +717,57 @@ async function runVerifyBundleCommand(opts: {
     if (err instanceof BundleUsageError) throw new UsageError(err.message);
     throw err;
   }
+}
+
+async function runMetricsCommand(opts: {
+  target?: string;
+  extra?: string;
+  since?: string;
+  mode?: string;
+  json: boolean;
+  unsupported: string[];
+}): Promise<number> {
+  if (!opts.target) {
+    throw new UsageError("metrics needs a JSONL file or proof directory: devdone metrics <jsonl-or-dir>.");
+  }
+  if (opts.extra) throw new UsageError(`Unexpected argument: ${opts.extra}`);
+  if (opts.unsupported.length > 0) {
+    throw new UsageError(`${opts.unsupported[0]} is not valid with metrics.`);
+  }
+  try {
+    const since = opts.since;
+    parseSince(since);
+    const mode = parseMetricsMode(opts.mode);
+    const records = await loadMetricsRecords(opts.target);
+    const summary = aggregateMetrics(records, { since, mode });
+    if (opts.json) console.log(JSON.stringify(summary, null, 2));
+    else process.stdout.write(formatMetricsReport(summary));
+    return 0;
+  } catch (err) {
+    if (err instanceof MetricsUsageError) throw new UsageError(err.message);
+    throw err;
+  }
+}
+
+function metricsFileFrom(flag: string | undefined): string | undefined {
+  const fromFlag = flag?.trim();
+  if (fromFlag) return fromFlag;
+  const fromEnv = process.env.DEVDONE_METRICS_FILE?.trim();
+  return fromEnv || undefined;
+}
+
+const METRICS_ALLOWED_OPTIONS = new Set(["since", "mode", "json", "help", "version"]);
+
+function unsupportedMetricsFlags(
+  tokens: { kind: string; name?: string; rawName?: string }[],
+): string[] {
+  const unsupported: string[] = [];
+  for (const token of tokens) {
+    if (token.kind !== "option" || !token.name) continue;
+    if (METRICS_ALLOWED_OPTIONS.has(token.name)) continue;
+    unsupported.push(token.rawName ?? `--${token.name}`);
+  }
+  return unsupported;
 }
 
 async function runTriageCommand(opts: {
