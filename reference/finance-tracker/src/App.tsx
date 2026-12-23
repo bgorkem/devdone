@@ -21,6 +21,11 @@ export default function App() {
   const [confirmation, setConfirmation] = useState("");
   const [expenses, setExpenses] = useState<Expense[]>(() => loadExpenses());
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const categories = [...new Set(expenses.map((expense) => expense.category).filter(Boolean))];
+  const visibleExpenses = selectedCategory
+    ? expenses.filter((expense) => expense.category === selectedCategory)
+    : expenses;
   const bars = monthlyBars(expenses);
   const scale = chartScale(Math.max(0, ...bars.map((bar) => bar.amount)));
 
@@ -97,10 +102,24 @@ export default function App() {
               Confirm clear
             </button>
           ) : null}
+          <label>
+            Filter by category
+            <select
+              value={selectedCategory}
+              onChange={(event) => setSelectedCategory(event.target.value)}
+            >
+              <option value="">All categories</option>
+              {categories.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <table>
           <tbody>
-            {expenses.map((expense, index) => (
+            {visibleExpenses.map((expense, index) => (
               <tr key={`${expense.date}-${expense.category}-${index}`}>
                 <td>{rowLabel(expense)}</td>
                 <td>{expense.note}</td>
@@ -108,7 +127,7 @@ export default function App() {
             ))}
           </tbody>
         </table>
-        <p className="total">{totalLabel(expenses)}</p>
+        <p className="total">{totalLabel(visibleExpenses)}</p>
       </section>
       <figure className="chart" aria-label="Monthly spending">
         <h2>Monthly spending</h2>
