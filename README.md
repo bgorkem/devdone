@@ -2,10 +2,10 @@
 
 **DevDone proves that a pull request actually does what its issue asked for.**
 
-You write acceptance criteria as Given/When/Then in a GitHub issue. DevDone reads them, opens the app in a Chromium browser driven by Playwright, walks through each criterion, saves a screenshot per criterion (or a video of the run) as proof, and prepares a comment with the verdict for the pull request. When every criterion passes, the verdict is **DevDone proven**.
+You write acceptance criteria as Given/When/Then in a GitHub issue, as EARS / AWS Kiro requirements, or as a GitHub Spec Kit `spec.md`. DevDone reads them, opens the app in a Chromium browser driven by Playwright, walks through each criterion, saves a screenshot per criterion (or a video of the run) as proof, and prepares a comment with the verdict for the pull request. When every criterion passes, the verdict is **DevDone proven**.
 
 ```
-criteria (Given/When/Then) ──► parse ──► map to browser steps ──► run in Playwright ──► screenshots / video ──► verdict + PR comment (dry run by default)
+criteria (GWT / EARS / Spec Kit) ──► parse ──► map to browser steps ──► run in Playwright ──► screenshots / video ──► verdict + PR comment (dry run by default)
 ```
 
 > Status: the CLI runs each criterion through the agent. The model names the HTML element and the operation. The CLI only reloads, clicks, fills, selects, or checks that element. The model is required. A missing `DEVDONE_MODEL_API_KEY` exits with a usage error.
@@ -13,7 +13,10 @@ criteria (Given/When/Then) ──► parse ──► map to browser steps ──
 ## CLI
 
 ```
-devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app>
+devdone parse  (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr <n>)
+               [--format <auto|gwt|ears|spec-kit>] [--repo <owner/name>]
+devdone verify (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr <n>) --url <app>
+               [--format <auto|gwt|ears|spec-kit>]
                [--out <dir>] [--video] [--headed] [--delay <ms>]
                [--repo <owner/name>] [--pr <n>] [--post]
 devdone --help | --version
@@ -23,19 +26,21 @@ After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npx` runs
 
 | Argument | Applies to | Meaning |
 |---|---|---|
-| `-f, --file <path>` | verify | Markdown/text file with Given/When/Then lines. |
-| `--issue <n>` | verify | GitHub issue whose body holds the criteria (read with your `gh` login). |
-| `--pr <n>` | verify | Pull request. Its linked issue ("Closes #n") supplies the criteria unless `--file` or `--issue` is given, and it is the PR the comment goes to. |
+| `-f, --file <path>` | parse, verify | Markdown/text file with acceptance criteria. |
+| `--spec <file-or-dir>` | parse, verify | Spec file, or a Spec Kit directory. A directory is resolved to `spec.md` inside it. |
+| `--format <name>` | parse, verify | Parser to use: `auto`, `gwt`, `ears`, or `spec-kit`. Default `auto`. |
+| `--issue <n>` | parse, verify | GitHub issue whose body holds the criteria (read with your `gh` login). |
+| `--pr <n>` | parse, verify | Pull request. Its linked issue ("Closes #n") supplies the criteria unless `--file`, `--spec`, or `--issue` is given, and it is the PR the comment goes to. |
 | `-u, --url <app>` | verify | URL of the running app, or a path to a local `.html` file. |
 | `-o, --out <dir>` | verify | Proof folder. Default `.devdone/proof`. Cleared at the start of each run. |
 | `--video` | verify | Also record a video (`run.webm`). |
 | `--headed` | verify | Show the browser window (default headless). |
 | `--delay <ms>` | verify | Pause this many milliseconds between steps and after each criterion, so a headed or recorded run is easy to follow. Default `0`. |
-| `--repo <owner/name>` | verify | Repository for `--issue`/`--pr`. Default: the current repo. |
+| `--repo <owner/name>` | parse, verify | Repository for `--issue`/`--pr`. Default: the current repo. |
 | `--post` | verify | Actually post the comment to `--pr`. **Without it, commenting is a dry run**: the comment is printed and saved, nothing is sent. |
 | `-h, --help`, `-v, --version` | | Help and version. |
 
-Exit codes: `0` every criterion passed, `1` usage or runtime error, `2` no criteria found, `3` not proven (failed, errored or unmapped).
+Exit codes: `0` every criterion passed, or `parse` succeeded; `1` usage or runtime error; `2` no criteria found; `3` not proven (failed, errored or unmapped).
 
 Each `verify` run writes to the output folder:
 - `NN-criterion-N-<verdict>.png`: a screenshot after each criterion
@@ -62,8 +67,29 @@ export DEVDONE_MODEL_BASE_URL=https://api.openai.com/v1
 export DEVDONE_MODEL=gpt-4o-mini
 export DEVDONE_MODEL_BUDGET_TOKENS=32000
 
+node dist/cli.js parse --file mock/criteria.md
 node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
 ```
+
+## Spec Kit, EARS, and `--format`
+
+`devdone parse` prints each criterion with `specId` and `sourceFormat`, which is the easiest way to inspect a contract before `verify`. `--format auto` (the default) picks `gwt`, `ears`, or `spec-kit` from the criteria the matching parser actually recognizes.
+
+GitHub Spec Kit features live in a directory that contains `spec.md`. Pass either the file or the directory:
+
+```bash
+node dist/cli.js parse --spec specs/001-expenses
+node dist/cli.js parse --spec specs/001-expenses/spec.md --format spec-kit
+node dist/cli.js verify --spec specs/001-expenses --url http://127.0.0.1:4173
+```
+
+The Spec Kit parser reads:
+
+- User Story acceptance scenarios, tagged `US1.S1`, `US1.S2`, …
+- Functional Requirements such as `FR-001: System MUST …`
+- Edge Cases, tagged `EC-1`, `EC-2`, … Unstructured edge cases stay `unsupported`, so the verdict cannot treat them as proven.
+
+`--file`, `--issue`, and `--pr` keep their existing meaning. `--spec` is an additional source and cannot be combined with `--file` or `--issue`.
 
 What the agent does with the model:
 
@@ -96,8 +122,8 @@ The mock criteria need a model key. Without one, `verify` exits 1.
 
 ## How it works
 
-1. **Read the criteria** from `--file`, `--issue`, or the issue linked from `--pr` (`src/github.ts`).
-2. **Parse Given/When/Then** into ordered source steps (`src/parse-criteria.ts`, with the adapter in `src/parsers/`). Every required step must run. A later step stays blocked if an earlier one fails. An unsupported instruction is `unmapped`.
+1. **Read the criteria** from `--file`, `--spec`, `--issue`, or the issue linked from `--pr` (`src/github.ts`).
+2. **Parse** Given/When/Then, EARS, or Spec Kit into ordered source steps (`src/parse-criteria.ts`, with the adapters in `src/parsers/`). Every required step must run. A later step stays blocked if an earlier one fails. An unsupported instruction is `unmapped`.
 3. **Prove each criterion** (`agent.prove` in `src/agent.ts`). The model names the element and the operation. The agent runs that command through one browser session (`src/browser.ts`). Then cannot click or type. Each criterion starts in a fresh browser context.
 4. **Capture proof** with Playwright (`src/capture.ts`). The run shows the current Given, When, or Then clause in the top-right of the page (`src/overlay.ts`), so it appears in the window, the screenshots, and the video.
 5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`).
@@ -116,7 +142,7 @@ During a run, DevDone draws the clause it is checking in the top-right corner of
 src/
   cli.ts              command-line entry, arguments and exit codes
   parse-criteria.ts   backwards-compatible parse entrypoint
-  parsers/            pluggable requirement parsers (`gwt` and `ears` adapters)
+  parsers/            pluggable requirement parsers (`gwt`, `ears`, and `spec-kit` adapters)
   github.ts           read an issue / a PR's linked issue via gh
   agent.ts            agent.prove: ask the model for a command, then run it
   model.ts            chat-completions client, retries, and the token budget
