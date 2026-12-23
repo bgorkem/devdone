@@ -116,7 +116,7 @@ During a run, DevDone draws the clause it is checking in the top-right corner of
 src/
   cli.ts              command-line entry, arguments and exit codes
   parse-criteria.ts   backwards-compatible parse entrypoint
-  parsers/            pluggable requirement parsers (`gwt` adapter)
+  parsers/            pluggable requirement parsers (`gwt` and `ears` adapters)
   github.ts           read an issue / a PR's linked issue via gh
   agent.ts            agent.prove: ask the model for a command, then run it
   model.ts            chat-completions client, retries, and the token budget
