@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { defaultRegistry } from "./parsers/index.js";
 import { readIssueBody, linkedIssueForPr } from "./github.js";
+import { formatTriageSummary, runTriage, PolicyError, DiffError } from "./triage/index.js";
 import { agent } from "./agent.js";
 import { budgetFromEnv, modelFromEnv, Budget } from "./model.js";
 import { startProofSession } from "./capture.js";
@@ -25,6 +26,8 @@ Usage:
                  [--format <auto|gwt|ears|spec-kit>]
                  [--out <dir>] [--video] [--headed] [--delay <ms>]
                  [--repo <owner/name>] [--pr <n>] [--post]
+  devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
+                 [--repo <owner/name>] [--json]
   devdone --help | --version
 
 Commands:
@@ -33,6 +36,8 @@ Commands:
   verify    Open the app in Chromium, check each criterion, save a screenshot
             per criterion (and a video with --video), write verdict.md and
             verdict.json to the output dir, and print the PR comment.
+  triage    Classify a pull-request or local git diff as auto-approvable,
+            human-review-required, or blocked. Does not run verify.
 
 Criteria source (pick one):
   -f, --file <path>    Markdown/text file with Given/When/Then lines.
@@ -67,11 +72,18 @@ GitHub:
       --post           Actually post the comment to --pr. Without it, commenting
                        is a DRY RUN: the comment is printed and saved only.
 
+Triage:
+      --base <ref>     Local git base ref. Diff is git diff <base>...HEAD.
+      --policy <path>  Policy JSON override. Default: .devdone/policy.json if present.
+      --json           Print the TriageResult as JSON.
+
 Exit codes:
-  0  every criterion passed ("DevDone proven"), or parse succeeded
+  0  every criterion passed ("DevDone proven"), parse succeeded, or triage is
+     auto-approvable / human-review-required
   1  usage or runtime error
   2  no criteria found
-  3  not proven (a criterion failed, errored, or could not be mapped)
+  3  not proven (a criterion failed, errored, or could not be mapped), or
+     triage verdict is blocked
 `;
 
 class UsageError extends Error {}
@@ -95,6 +107,9 @@ async function main(argv: string[]): Promise<number> {
         headed: { type: "boolean", default: false },
         delay: { type: "string", default: "0" },
         post: { type: "boolean", default: false },
+        base: { type: "string" },
+        policy: { type: "string" },
+        json: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
         version: { type: "boolean", short: "v", default: false },
       },
@@ -114,11 +129,26 @@ async function main(argv: string[]): Promise<number> {
     return values.help ? 0 : 1;
   }
   if (positionals.length > 1) throw new UsageError(`Unexpected argument: ${positionals[1]}`);
-  if (command !== "verify" && command !== "parse") throw new UsageError(`Unknown command: ${command}`);
+  if (command !== "verify" && command !== "parse" && command !== "triage") {
+    throw new UsageError(`Unknown command: ${command}`);
+  }
 
   const format = values.format ?? "auto";
   const pr = numberOpt(values.pr, "--pr");
   let issue = numberOpt(values.issue, "--issue");
+
+  if (command === "triage") {
+    return runTriageCommand({
+      pr,
+      base: values.base,
+      repo: values.repo,
+      policyPath: values.policy,
+      specPath: values.spec,
+      filePath: values.file,
+      json: values.json === true,
+    });
+  }
+
   if (values.file && values.issue) throw new UsageError("Use either --file or --issue, not both.");
   if (values.spec && values.file) throw new UsageError("Use either --spec or --file, not both.");
   if (values.spec && values.issue) throw new UsageError("Use either --spec or --issue, not both.");
@@ -219,6 +249,44 @@ async function main(argv: string[]): Promise<number> {
   return overall === "pass" ? 0 : 3;
 }
 
+async function runTriageCommand(opts: {
+  pr?: number;
+  base?: string;
+  repo?: string;
+  policyPath?: string;
+  specPath?: string;
+  filePath?: string;
+  json: boolean;
+}): Promise<number> {
+  if (opts.pr !== undefined && opts.base) {
+    throw new UsageError("Use either --pr or --base, not both.");
+  }
+  if (opts.pr === undefined && !opts.base) {
+    throw new UsageError("triage needs --pr <n> or --base <ref>.");
+  }
+  if (opts.repo && opts.pr === undefined) {
+    throw new UsageError("--repo is only valid with --pr.");
+  }
+  try {
+    const result = await runTriage({
+      pr: opts.pr,
+      base: opts.base,
+      repo: opts.repo,
+      policyPath: opts.policyPath,
+      specPath: opts.specPath,
+      filePath: opts.filePath,
+    });
+    if (opts.json) console.log(JSON.stringify(result, null, 2));
+    else console.log(formatTriageSummary(result));
+    return result.verdict === "blocked" ? 3 : 0;
+  } catch (err) {
+    if (err instanceof PolicyError || err instanceof DiffError) {
+      throw new UsageError((err as Error).message);
+    }
+    throw err;
+  }
+}
+
 function parseWithFormat(text: string, format: string, filePath?: string): Criterion[] {
   try {
     return defaultRegistry.parse({ text, filePath }, format);
@@ -283,7 +351,7 @@ main(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (err: Error) => {
     console.error(`devdone: ${err.message}`);
-    if (err instanceof UsageError) console.error("Run \"devdone --help\" for usage.");
+    if (err instanceof UsageError) console.error('Run "devdone --help" for usage.');
     process.exit(1);
   },
 );
