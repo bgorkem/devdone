@@ -5,14 +5,21 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { defaultRegistry } from "./parsers/index.js";
 import { readIssueBody, linkedIssueForPr } from "./github.js";
-import { formatTriageSummary, runTriage, PolicyError, DiffError } from "./triage/index.js";
+import {
+  formatTriageSummary,
+  gateTriageWithVerification,
+  runTriage,
+  runTriageForVerify,
+  PolicyError,
+  DiffError,
+} from "./triage/index.js";
 import { agent } from "./agent.js";
 import { budgetFromEnv, modelFromEnv, Budget } from "./model.js";
 import { startProofSession } from "./capture.js";
 import { hideOverlay } from "./overlay.js";
 import { formatComment } from "./report.js";
 import { commentOnPr } from "./comment.js";
-import type { Criterion, CriterionResult, RunResult } from "./types.js";
+import type { Criterion, CriterionResult, RunResult, TriageResult } from "./types.js";
 import { overallVerdict } from "./types.js";
 
 const VERSION = "0.1.0";
@@ -26,6 +33,7 @@ Usage:
                  [--format <auto|gwt|ears|spec-kit>]
                  [--out <dir>] [--video] [--headed] [--delay <ms>]
                  [--repo <owner/name>] [--pr <n>] [--post]
+                 [--triage] [--base <ref>] [--policy <path>]
   devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
                  [--repo <owner/name>] [--json]
   devdone --help | --version
@@ -36,6 +44,7 @@ Commands:
   verify    Open the app in Chromium, check each criterion, save a screenshot
             per criterion (and a video with --video), write verdict.md and
             verdict.json to the output dir, and print the PR comment.
+            With --triage, also classify the pull-request or local git diff.
   triage    Classify a pull-request or local git diff as auto-approvable,
             human-review-required, or blocked. Does not run verify.
 
@@ -73,7 +82,11 @@ GitHub:
                        is a DRY RUN: the comment is printed and saved only.
 
 Triage:
+      --triage         On verify, also classify the diff and attach the result
+                       to verdict.json and the PR comment.
       --base <ref>     Local git base ref. Diff is git diff <base>...HEAD.
+                       On verify --triage, used when --pr is absent or when
+                       --base is set explicitly. Default: main.
       --policy <path>  Policy JSON override. Default: .devdone/policy.json if present.
       --json           Print the TriageResult as JSON.
 
@@ -107,6 +120,7 @@ async function main(argv: string[]): Promise<number> {
         headed: { type: "boolean", default: false },
         delay: { type: "string", default: "0" },
         post: { type: "boolean", default: false },
+        triage: { type: "boolean", default: false },
         base: { type: "string" },
         policy: { type: "string" },
         json: { type: "boolean", default: false },
@@ -174,6 +188,7 @@ async function main(argv: string[]): Promise<number> {
   if (command === "verify") {
     if (!values.url) throw new UsageError("verify needs --url <app> (a URL, or a path to a local .html file).");
     if (values.post && pr === undefined) throw new UsageError("--post needs --pr <n>.");
+    if (values.triage) validateVerifyTriageFlags(values.base, values.policy);
   }
 
   const { text, source, filePath } = await loadCriteriaText();
@@ -193,6 +208,25 @@ async function main(argv: string[]): Promise<number> {
   const outDir = path.resolve(values.out!);
   const model = modelFromEnv();
   if (!model) throw new UsageError("verify needs DEVDONE_MODEL_API_KEY.");
+  let triage: TriageResult | undefined;
+  if (values.triage) {
+    try {
+      triage = await runTriageForVerify({
+        pr,
+        base: values.base,
+        baseExplicit: values.base !== undefined,
+        repo: values.repo,
+        policyPath: values.policy,
+        specPath: values.spec ? repoRelativePath(filePath) : undefined,
+        filePath: values.file ? repoRelativePath(filePath) : undefined,
+      });
+    } catch (err) {
+      if (err instanceof PolicyError || err instanceof DiffError) {
+        throw new UsageError((err as Error).message);
+      }
+      throw err;
+    }
+  }
   const budget = new Budget(budgetFromEnv());
   const startedAt = new Date().toISOString();
   const session = await startProofSession({ outDir, video: values.video!, headed: values.headed! });
@@ -223,8 +257,20 @@ async function main(argv: string[]): Promise<number> {
     await session.close();
   }
 
-  const run: RunResult = { url, issue, pr, results, video, modelCalls, startedAt, finishedAt: new Date().toISOString() };
   const overall = overallVerdict(results);
+  if (triage) triage = gateTriageWithVerification(triage, overall);
+
+  const run: RunResult = {
+    url,
+    issue,
+    pr,
+    results,
+    video,
+    modelCalls,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    ...(triage ? { triage } : {}),
+  };
   const body = formatComment(run);
   await mkdir(outDir, { recursive: true });
   await writeFile(path.join(outDir, "verdict.md"), body + "\n");
@@ -235,6 +281,7 @@ async function main(argv: string[]): Promise<number> {
   const passed = results.filter((r) => r.verdict === "pass").length;
   console.log(`\n${overall === "pass" ? "DevDone proven" : "DevDone not proven"}: ${passed}/${results.length} criteria passed (${overall}).`);
   console.log(`Model calls: ${modelCalls}`);
+  if (triage) console.log(`Triage: ${triage.verdict}`);
   console.log(`Proof: ${path.relative(process.cwd(), outDir) || "."}/ (verdict.md, verdict.json, screenshots${video ? ", video" : ""})`);
 
   if (pr !== undefined) {
@@ -246,6 +293,7 @@ async function main(argv: string[]): Promise<number> {
     );
   }
 
+  if (triage?.verdict === "blocked") return 3;
   return overall === "pass" ? 0 : 3;
 }
 
@@ -326,6 +374,24 @@ function printParsedCriteria(criteria: Criterion[], source: string, format: stri
       console.log(`  ${step.clause}: ${step.text}`);
     }
   }
+}
+
+function validateVerifyTriageFlags(base: string | undefined, policy: string | undefined): void {
+  if (base !== undefined && (!base || base.startsWith("-"))) {
+    throw new UsageError(`Invalid --base ref "${base}".`);
+  }
+  if (policy !== undefined && !policy) {
+    throw new UsageError("--policy needs a path.");
+  }
+}
+
+/** Prefer a repo-relative path so spec-tampering globs match the git diff. */
+function repoRelativePath(filePath: string | undefined): string | undefined {
+  if (!filePath) return undefined;
+  const resolved = path.resolve(filePath);
+  const relative = path.relative(process.cwd(), resolved);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return filePath;
+  return relative.split(path.sep).join("/");
 }
 
 function delayOpt(value: string | undefined): number {

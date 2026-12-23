@@ -12,5 +12,11 @@ export {
 } from "./policy.js";
 export type { TriagePolicy, LoadPolicyOptions } from "./policy.js";
 export { evaluateDiff } from "./evaluate.js";
-export { formatTriageSummary, runTriage } from "./run.js";
-export type { RunTriageOptions } from "./run.js";
+export {
+  DEFAULT_TRIAGE_BASE,
+  formatTriageSummary,
+  gateTriageWithVerification,
+  runTriage,
+  runTriageForVerify,
+} from "./run.js";
+export type { RunTriageOptions, RunVerifyTriageOptions } from "./run.js";

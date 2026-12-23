@@ -6,6 +6,7 @@ You write acceptance criteria as Given/When/Then in a GitHub issue, as EARS / AW
 
 ```
 criteria (GWT / EARS / Spec Kit) ──► parse ──► map to browser steps ──► run in Playwright ──► screenshots / video ──► verdict + PR comment (dry run by default)
+                                                      optional: git / PR diff ──► triage gate
 ```
 
 > Status: the CLI runs each criterion through the agent. The model names the HTML element and the operation. The CLI only reloads, clicks, fills, selects, or checks that element. The model is required. A missing `DEVDONE_MODEL_API_KEY` exits with a usage error.
@@ -19,6 +20,9 @@ devdone verify (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr
                [--format <auto|gwt|ears|spec-kit>]
                [--out <dir>] [--video] [--headed] [--delay <ms>]
                [--repo <owner/name>] [--pr <n>] [--post]
+               [--triage] [--base <ref>] [--policy <path>]
+devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
+               [--file <path>] [--repo <owner/name>] [--json]
 devdone --help | --version
 ```
 
@@ -26,21 +30,25 @@ After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npx` runs
 
 | Argument | Applies to | Meaning |
 |---|---|---|
-| `-f, --file <path>` | parse, verify | Markdown/text file with acceptance criteria. |
-| `--spec <file-or-dir>` | parse, verify | Spec file, or a Spec Kit directory. A directory is resolved to `spec.md` inside it. |
+| `-f, --file <path>` | parse, verify, triage | Markdown/text file with acceptance criteria. On triage and `verify --triage`, this path is treated as a spec file. |
+| `--spec <file-or-dir>` | parse, verify, triage | Spec file, or a Spec Kit directory. A directory is resolved to `spec.md` inside it. On triage and `verify --triage`, this path is treated as a spec file. |
 | `--format <name>` | parse, verify | Parser to use: `auto`, `gwt`, `ears`, or `spec-kit`. Default `auto`. |
 | `--issue <n>` | parse, verify | GitHub issue whose body holds the criteria (read with your `gh` login). |
-| `--pr <n>` | parse, verify | Pull request. Its linked issue ("Closes #n") supplies the criteria unless `--file`, `--spec`, or `--issue` is given, and it is the PR the comment goes to. |
+| `--pr <n>` | parse, verify, triage | Pull request. Its linked issue ("Closes #n") supplies the criteria unless `--file`, `--spec`, or `--issue` is given, and it is the PR the comment goes to. `triage --pr` reads that pull request's diff. |
 | `-u, --url <app>` | verify | URL of the running app, or a path to a local `.html` file. |
 | `-o, --out <dir>` | verify | Proof folder. Default `.devdone/proof`. Cleared at the start of each run. |
 | `--video` | verify | Also record a video (`run.webm`). |
 | `--headed` | verify | Show the browser window (default headless). |
 | `--delay <ms>` | verify | Pause this many milliseconds between steps and after each criterion, so a headed or recorded run is easy to follow. Default `0`. |
-| `--repo <owner/name>` | parse, verify | Repository for `--issue`/`--pr`. Default: the current repo. |
+| `--repo <owner/name>` | parse, verify, triage | Repository for `--issue`/`--pr`. Default: the current repo. |
 | `--post` | verify | Actually post the comment to `--pr`. **Without it, commenting is a dry run**: the comment is printed and saved, nothing is sent. |
+| `--triage` | verify | Also classify the pull-request or local git diff and attach the result to `verdict.json` and the PR comment. |
+| `--base <ref>` | triage, verify | Local git base ref. The diff is `git diff <base>...HEAD`. On `verify --triage`, `--pr` is used unless `--base` is set explicitly. If neither is given, the base defaults to `main`. |
+| `--policy <path>` | triage, verify | Policy JSON override. Default: `.devdone/policy.json` when that file exists. |
+| `--json` | triage | Print the triage result as JSON. |
 | `-h, --help`, `-v, --version` | | Help and version. |
 
-Exit codes: `0` every criterion passed, or `parse` succeeded; `1` usage or runtime error; `2` no criteria found; `3` not proven (failed, errored or unmapped).
+Exit codes: `0` every criterion passed, `parse` succeeded, or standalone `triage` is `auto-approvable` / `human-review-required`; `1` usage or runtime error; `2` no criteria found; `3` not proven (failed, errored or unmapped), or triage verdict is `blocked`. `verify --triage` also exits `3` when triage is `blocked`, even if every criterion passed.
 
 Each `verify` run writes to the output folder:
 - `NN-criterion-N-<verdict>.png`: a screenshot after each criterion
@@ -91,6 +99,34 @@ The Spec Kit parser reads:
 
 `--file`, `--issue`, and `--pr` keep their existing meaning. `--spec` is an additional source and cannot be combined with `--file` or `--issue`.
 
+## Diff triage
+
+`devdone triage` classifies a pull-request or local git diff. It does not open a browser or call the model.
+
+```bash
+node dist/cli.js triage --base main
+node dist/cli.js triage --pr 24 --json
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --triage --base main
+node dist/cli.js verify --pr 24 --url http://127.0.0.1:4173 --triage --policy .devdone/policy.json
+```
+
+The verdict is `auto-approvable`, `human-review-required`, or `blocked`. `verify --triage` writes that result to `verdict.json` and adds a **Gate & Triage** section to `verdict.md` and the PR comment. A failed, unmapped, or errored verification cannot stay `auto-approvable`; DevDone records it as `blocked` and keeps the diff findings.
+
+`--spec` and `--file` are added to the spec-path list, so a change to the exact verified contract is treated as spec tampering even when the file is ordinary Markdown.
+
+Policy comes from built-in defaults, then `.devdone/policy.json` when present, then `--policy`. A policy file may set any of these fields:
+
+| Field | Default |
+|---|---|
+| `specPaths` | `**/spec.md`, `**/requirements.md`, `**/criteria*.md`, `specs/**` |
+| `testPaths` | `test/**`, `tests/**`, `**/__tests__/**`, `**/*.test.*`, `**/*.spec.*` |
+| `highRiskPaths` | `**/auth/**`, `**/security/**`, `**/billing/**`, `**/payment*`, `**/migrations/**`, `**/*.sql`, `.github/workflows/**`, `**/package.json` |
+| `autoApprovePaths` | `docs/**`, `**/*.md`, `LICENSE`, `.gitignore` |
+| `blockPaths` | _(empty)_ |
+| `defaultVerdict` | `human-review-required` |
+
+A matching `blockPaths` rule yields `blocked`. Spec, test, or high-risk changes, including added `.skip` / `.only` / `xit` / `xdescribe` lines, removed `assert` / `expect` lines, and `package.json` lifecycle script edits, yield `human-review-required`. Docs-only Markdown can be `auto-approvable`. Unknown policy fields are rejected.
+
 What the agent does with the model:
 
 1. **Each clause.** The agent asks the model for one JSON command and sends the current page with the clause. Given and When may `reload`, `click`, `fill`, `select`, or `check`. Then is only `check`. The command names the element by role and accessible name, or by exact text.
@@ -126,7 +162,8 @@ The mock criteria need a model key. Without one, `verify` exits 1.
 2. **Parse** Given/When/Then, EARS, or Spec Kit into ordered source steps (`src/parse-criteria.ts`, with the adapters in `src/parsers/`). Every required step must run. A later step stays blocked if an earlier one fails. An unsupported instruction is `unmapped`.
 3. **Prove each criterion** (`agent.prove` in `src/agent.ts`). The model names the element and the operation. The agent runs that command through one browser session (`src/browser.ts`). Then cannot click or type. Each criterion starts in a fresh browser context.
 4. **Capture proof** with Playwright (`src/capture.ts`). The run shows the current Given, When, or Then clause in the top-right of the page (`src/overlay.ts`), so it appears in the window, the screenshots, and the video.
-5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`).
+5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`). With `--triage`, the same report includes the diff gate.
+6. **Triage** (`src/triage/`): optional deterministic classification of the pull-request or local git diff.
 
 ## Design: three layers
 
@@ -143,7 +180,8 @@ src/
   cli.ts              command-line entry, arguments and exit codes
   parse-criteria.ts   backwards-compatible parse entrypoint
   parsers/            pluggable requirement parsers (`gwt`, `ears`, and `spec-kit` adapters)
-  github.ts           read an issue / a PR's linked issue via gh
+  github.ts           read an issue / a PR's linked issue / a PR diff via gh
+  triage/             deterministic diff policy, parsing, and evaluation
   agent.ts            agent.prove: ask the model for a command, then run it
   model.ts            chat-completions client, retries, and the token budget
   browser.ts          single mutation path; verification is read-only

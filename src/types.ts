@@ -50,7 +50,7 @@ export interface RunResult {
   finishedAt: string;
   /** Model calls for the whole run. */
   modelCalls?: number;
-  /** Optional diff-triage result. Filled by a later verify integration. */
+  /** Diff-triage result, present when `verify --triage` ran. */
   triage?: TriageResult;
 }
 
