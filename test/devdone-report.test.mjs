@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { asStep } from "../dist/model.js";
 import assert from "node:assert/strict";
-import { artifactMarkdown, artifactName, commentBody, criteriaMode, priorVersions } from "../.github/scripts/devdone-report.mjs";
+import { artifactMarkdown, artifactName, bundleDigest, commentBody, criteriaMode, priorVersions, triageVerdict } from "../.github/scripts/devdone-report.mjs";
 
 const doc = {
   verdict: "pass",
@@ -66,4 +66,44 @@ test("comment keeps the verdict and a stable marker", () => {
   assert.match(body, /<!-- devdone-result -->/);
   assert.match(body, /Artifacts tab/);
   assert.match(body, /## DevDone proven/);
+});
+
+test("artifact and comment surface the compact triage verdict and bundle digest", () => {
+  const digest = "a".repeat(64);
+  const gated = {
+    ...doc,
+    triage: { verdict: "human-review-required" },
+    provenance: { artifactCount: 3 },
+  };
+  assert.equal(triageVerdict(gated), "human-review-required");
+  assert.equal(bundleDigest(gated, { manifestSha256: digest }), digest);
+  assert.equal(bundleDigest({ provenance: { manifestSha256: digest } }, null), digest);
+  assert.equal(bundleDigest(doc, null), "");
+
+  const { markdown } = artifactMarkdown(gated, { manifestSha256: digest });
+  assert.match(markdown, /^## DevDone proven/m);
+  assert.match(markdown, /Triage: human-review-required\./);
+  assert.match(markdown, new RegExp(`Bundle digest: \`${digest}\`\\.`));
+  assert.match(markdown, /\| # \| Criterion \| Evidence \| Verdict \|/);
+
+  const comment = commentBody("## DevDone proven\n\n2/2\n", {
+    triageVerdict: "human-review-required",
+    manifestSha256: digest,
+  });
+  assert.match(comment, /<!-- devdone-result -->/);
+  assert.match(comment, /Triage: human-review-required\./);
+  assert.match(comment, new RegExp(`Bundle digest: \`${digest}\`\\.`));
+
+  const already = commentBody(
+    `## DevDone proven\n\n**Verdict:** human-review-required\n\nBundle digest: \`${digest}\`\n`,
+    { triageVerdict: "human-review-required", manifestSha256: digest },
+  );
+  assert.equal((already.match(/human-review-required/g) ?? []).length, 1);
+  assert.equal((already.match(new RegExp(digest, "g")) ?? []).length, 1);
+});
+
+test("artifact omits triage and digest lines when those fields are absent", () => {
+  const { markdown } = artifactMarkdown(doc);
+  assert.doesNotMatch(markdown, /^Triage:/m);
+  assert.doesNotMatch(markdown, /^Bundle digest:/m);
 });

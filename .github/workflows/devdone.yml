@@ -30,6 +30,7 @@ jobs:
       DEVDONE_MODEL_BASE_URL: ${{ vars.DEVDONE_MODEL_BASE_URL }}
       DEVDONE_MODEL: ${{ vars.DEVDONE_MODEL }}
       DEVDONE_MODEL_BUDGET_TOKENS: ${{ vars.DEVDONE_MODEL_BUDGET_TOKENS }}
+      DEVDONE_BUILDER_MODEL: ${{ vars.DEVDONE_BUILDER_MODEL }}
     steps:
       - name: Check out the pull request
         uses: actions/checkout@v4
@@ -87,17 +88,35 @@ jobs:
             echo "exit_code=1" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          args=(verify --url http://127.0.0.1:4173 --out .devdone/proof --repo "$REPO")
-          if [ "$mode" = "pr" ]; then
-            args+=(--pr "$PR")
-          else
+          if [ "$mode" != "pr" ]; then
             echo "No linked issue. Only reference regressions ran; no acceptance verdict." >> "$GITHUB_STEP_SUMMARY"
             echo "exit_code=0" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          node dist/cli.js "${args[@]}"
+          node dist/cli.js verify --mode gate --pr "$PR" --url http://127.0.0.1:4173 --out .devdone/proof --repo "$REPO" --metrics .devdone/metrics.jsonl --json > /tmp/devdone-verify.json
           code=$?
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          digest=$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            try {
+              const summary = JSON.parse(readFileSync("/tmp/devdone-verify.json", "utf8"));
+              if (typeof summary.manifestSha256 === "string" && summary.manifestSha256.trim()) {
+                process.stdout.write(summary.manifestSha256.trim());
+              } else {
+                console.error("DevDone verify JSON is missing manifestSha256.");
+                process.exit(1);
+              }
+            } catch {
+              console.error("DevDone verify did not emit JSON.");
+              process.exit(1);
+            }
+          ')
+          if [ -z "$digest" ]; then
+            echo "DevDone verify did not emit JSON with manifestSha256."
+          else
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            echo "Bundle digest: $digest"
+          fi
           exit 0
 
       - name: Build the artifact report and the comment
@@ -109,9 +128,19 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: devdone-proof
-          path: .devdone/proof
+          path: |
+            .devdone/proof
+            .devdone/metrics.jsonl
           if-no-files-found: ignore
           retention-days: 14
+
+      # Independent tamper-check: require the digest captured from verify --json,
+      # not a value re-read from evidence.json after later steps.
+      # GITHUB_SHA is the checked-out merge commit that evidence.json records.
+      - name: Verify the evidence bundle
+        if: always() && hashFiles('.devdone/proof/evidence.json') != ''
+        run: |
+          node dist/cli.js verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "${{ steps.verify.outputs.digest }}"
 
       # Fork pull requests receive a read-only token even when this workflow
       # requests write. Publishing is limited to pull requests opened from

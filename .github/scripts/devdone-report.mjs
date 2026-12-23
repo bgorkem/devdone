@@ -53,12 +53,39 @@ function cell(value) {
   return String(value ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 
+/** Compact triage verdict from verdict.json, when gate or --triage ran. */
+export function triageVerdict(doc) {
+  const verdict = doc?.triage?.verdict;
+  return typeof verdict === "string" && verdict.trim() ? verdict.trim() : "";
+}
+
+/**
+ * Bundle digest from evidence.json, or from provenance when a caller still
+ * has manifestSha256. verdict.json omits that field so the hash stays stable.
+ */
+export function bundleDigest(doc, evidence) {
+  const fromEvidence = evidence?.manifestSha256;
+  if (typeof fromEvidence === "string" && fromEvidence.trim()) return fromEvidence.trim();
+  const fromProvenance = doc?.provenance?.manifestSha256;
+  if (typeof fromProvenance === "string" && fromProvenance.trim()) return fromProvenance.trim();
+  return "";
+}
+
+function gateLines(doc, extras = {}) {
+  const lines = [];
+  const triage = extras.triageVerdict ?? triageVerdict(doc);
+  const digest = extras.manifestSha256 ?? bundleDigest(doc, extras.evidence);
+  if (triage) lines.push(`Triage: ${triage}.`);
+  if (digest) lines.push(`Bundle digest: \`${digest}\`.`);
+  return lines;
+}
+
 /**
  * Markdown for the DevDone pull request artifact.
  * Image destinations are the screenshot paths from the verdict, so
  * `gh pr-artifact publish --attach` can replace them with uploaded URLs.
  */
-export function artifactMarkdown(doc) {
+export function artifactMarkdown(doc, extras = {}) {
   const title = doc.verdict === "pass" ? "DevDone proven" : "DevDone not proven";
   const count = doc.results?.length ?? 0;
   const lines = [
@@ -67,6 +94,7 @@ export function artifactMarkdown(doc) {
     `Checked ${count} acceptance criteri${count === 1 ? "on" : "a"} against ${doc.url}.`,
   ];
   if (typeof doc.modelCalls === "number") lines.push(`Model calls: ${doc.modelCalls}.`);
+  lines.push(...gateLines(doc, extras));
   lines.push(
     "",
     "| # | Criterion | Evidence | Verdict |",
@@ -89,15 +117,30 @@ export function artifactMarkdown(doc) {
 }
 
 /** Comment body. The marker lets CI update the same comment on later runs. */
-export function commentBody(verdictMarkdown) {
+export function commentBody(verdictMarkdown, extras = {}) {
+  const body = String(verdictMarkdown ?? "").trim();
+  const extra = [];
+  const triage = extras.triageVerdict ?? "";
+  const digest = extras.manifestSha256 ?? "";
+  if (triage && !body.includes(triage)) extra.push(`Triage: ${triage}.`);
+  if (digest && !body.includes(digest)) extra.push(`Bundle digest: \`${digest}\`.`);
   return [
     MARKER,
     "",
     "Screenshots are in the **DevDone** report on this pull request's Artifacts tab. That tab is a per-person preview. This comment is the same verdict for anyone who does not have the preview enabled.",
     "",
-    verdictMarkdown.trim(),
+    body,
+    ...(extra.length ? ["", ...extra] : []),
     "",
   ].join("\n");
+}
+
+async function readJsonIfPresent(file) {
+  try {
+    return JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 async function main() {
@@ -109,9 +152,15 @@ async function main() {
   }
   const doc = JSON.parse(await readFile(verdictPath, "utf8"));
   const verdictMd = await readFile(path.join(path.dirname(verdictPath), "verdict.md"), "utf8");
-  const artifact = artifactMarkdown(doc);
+  const evidence = await readJsonIfPresent(path.join(outDir, "evidence.json"));
+  const extras = {
+    triageVerdict: triageVerdict(doc),
+    manifestSha256: bundleDigest(doc, evidence),
+    evidence,
+  };
+  const artifact = artifactMarkdown(doc, extras);
   await writeFile(path.join(outDir, "artifact.md"), artifact.markdown);
-  await writeFile(path.join(outDir, "comment.md"), commentBody(verdictMd));
+  await writeFile(path.join(outDir, "comment.md"), commentBody(verdictMd, extras));
   await writeFile(path.join(outDir, "attachments.txt"), artifact.attachments.join("\n") + (artifact.attachments.length ? "\n" : ""));
 }
 
