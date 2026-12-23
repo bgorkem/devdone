@@ -5,6 +5,14 @@
   "type": "module",
   "license": "MIT",
   "author": "Bulent Gorkem",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bgorkem/devdone.git"
+  },
+  "homepage": "https://github.com/bgorkem/devdone#readme",
+  "bugs": {
+    "url": "https://github.com/bgorkem/devdone/issues"
+  },
   "bin": {
     "devdone": "./dist/cli.js"
   },
