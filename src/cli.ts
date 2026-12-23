@@ -210,6 +210,7 @@ async function main(argv: string[]): Promise<number> {
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
+      tokens: true,
       options: {
         file: { type: "string", short: "f" },
         spec: { type: "string" },
@@ -242,7 +243,7 @@ async function main(argv: string[]): Promise<number> {
   } catch (err) {
     throw new UsageError((err as Error).message);
   }
-  const { values, positionals } = parsed;
+  const { values, positionals, tokens } = parsed;
 
   if (values.version) {
     console.log(VERSION);
@@ -280,7 +281,7 @@ async function main(argv: string[]): Promise<number> {
       since: values.since,
       mode: values.mode,
       json: values.json === true,
-      unsupported: unsupportedMetricsFlags(values),
+      unsupported: unsupportedMetricsFlags(tokens ?? []),
     });
   }
   if (positionals.length > 1) throw new UsageError(`Unexpected argument: ${positionals[1]}`);
@@ -755,49 +756,17 @@ function metricsFileFrom(flag: string | undefined): string | undefined {
   return fromEnv || undefined;
 }
 
-function unsupportedMetricsFlags(values: {
-  file?: string;
-  spec?: string;
-  issue?: string;
-  pr?: string;
-  repo?: string;
-  url?: string;
-  video?: boolean;
-  headed?: boolean;
-  delay?: string;
-  post?: boolean;
-  triage?: boolean;
-  base?: string;
-  policy?: string;
-  commit?: string;
-  digest?: string;
-  "builder-model"?: string;
-  "strict-isolation"?: boolean;
-  "fail-fast"?: boolean;
-  metrics?: string;
-  format?: string;
-}): string[] {
+const METRICS_ALLOWED_OPTIONS = new Set(["since", "mode", "json", "help", "version"]);
+
+function unsupportedMetricsFlags(
+  tokens: { kind: string; name?: string; rawName?: string }[],
+): string[] {
   const unsupported: string[] = [];
-  if (values.file) unsupported.push("--file");
-  if (values.spec) unsupported.push("--spec");
-  if (values.issue) unsupported.push("--issue");
-  if (values.pr) unsupported.push("--pr");
-  if (values.repo) unsupported.push("--repo");
-  if (values.url) unsupported.push("--url");
-  if (values.video) unsupported.push("--video");
-  if (values.headed) unsupported.push("--headed");
-  if (values.delay !== undefined && values.delay !== "0") unsupported.push("--delay");
-  if (values.post) unsupported.push("--post");
-  if (values.triage) unsupported.push("--triage");
-  if (values.base) unsupported.push("--base");
-  if (values.policy) unsupported.push("--policy");
-  if (values.commit) unsupported.push("--commit");
-  if (values.digest) unsupported.push("--digest");
-  if (values["builder-model"] !== undefined) unsupported.push("--builder-model");
-  if (values["strict-isolation"]) unsupported.push("--strict-isolation");
-  if (values["fail-fast"]) unsupported.push("--fail-fast");
-  if (values.metrics !== undefined) unsupported.push("--metrics");
-  if (values.format !== undefined && values.format !== "auto") unsupported.push("--format");
+  for (const token of tokens) {
+    if (token.kind !== "option" || !token.name) continue;
+    if (METRICS_ALLOWED_OPTIONS.has(token.name)) continue;
+    unsupported.push(token.rawName ?? `--${token.name}`);
+  }
   return unsupported;
 }
 

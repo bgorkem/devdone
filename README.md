@@ -197,7 +197,7 @@ node dist/cli.js metrics .devdone/metrics.jsonl --since 7d --mode gate
 node dist/cli.js metrics .devdone/proof --json
 ```
 
-Copy [`templates/devdone-gate.yml`](templates/devdone-gate.yml) into `.github/workflows/` for a drop-in Loop 5 gate. The workflow runs on `pull_request`, starts the app, runs `devdone verify --mode gate --pr "$PR_NUMBER" --post --metrics .devdone/metrics.jsonl`, uploads `.devdone/proof`, then re-checks the bundle with `devdone verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "$DIGEST"`. `DIGEST` is `manifestSha256` from `evidence.json` (the same value is on `verify --json`).
+Copy [`templates/devdone-gate.yml`](templates/devdone-gate.yml) into `.github/workflows/` for a drop-in Loop 5 gate. The workflow checks out this repository at `DEVDONE_REF` (pin a tag or commit SHA), runs on `pull_request`, starts the app, runs `devdone verify --mode gate --pr "$PR_NUMBER" --post --metrics .devdone/metrics.jsonl`, uploads `.devdone/proof`, then re-checks the bundle with `devdone verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "$DIGEST"`. `DIGEST` is `manifestSha256` from `evidence.json` (the same value is on `verify --json`).
 
 What the agent does with the model:
 

@@ -37,19 +37,26 @@ export function parseSince(value: string | undefined, now: Date = new Date()): D
     return new Date(now.getTime() - ms);
   }
   if (ISO_DATE.test(trimmed)) {
-    const parsed = Date.parse(`${trimmed}T00:00:00.000Z`);
-    if (Number.isNaN(parsed)) {
-      throw new MetricsUsageError(`--since must be a duration like 7d or an ISO date, got "${value}".`);
-    }
-    return new Date(parsed);
+    return parseExactUtcDate(trimmed, value);
   }
   const parsed = Date.parse(trimmed);
   if (!Number.isNaN(parsed) && /t/i.test(trimmed)) {
+    const datePart = trimmed.slice(0, 10);
+    if (ISO_DATE.test(datePart)) parseExactUtcDate(datePart, value);
     return new Date(parsed);
   }
   throw new MetricsUsageError(
     `--since must be a relative duration (7d, 30d, 24h) or an ISO date like 2026-12-01, got "${value}".`,
   );
+}
+
+/** Reject calendar strings that Date.parse would normalize, such as 2026-02-30. */
+function parseExactUtcDate(datePart: string, original: string): Date {
+  const parsed = Date.parse(`${datePart}T00:00:00.000Z`);
+  if (Number.isNaN(parsed) || new Date(parsed).toISOString().slice(0, 10) !== datePart) {
+    throw new MetricsUsageError(`--since must be a real calendar date, got "${original}".`);
+  }
+  return new Date(parsed);
 }
 
 export function filterMetricsRecords(

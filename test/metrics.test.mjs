@@ -142,6 +142,8 @@ test("aggregateMetrics filters by relative and ISO --since and by --mode", () =>
 
   assert.equal(parseSince("30d", now).toISOString(), "2026-11-23T00:00:00.000Z");
   assert.throws(() => parseSince("yesterday", now), /--since must be a relative duration/);
+  assert.throws(() => parseSince("2026-02-30", now), /--since must be a real calendar date/);
+  assert.throws(() => parseSince("2026-02-30T00:00:00.000Z", now), /--since must be a real calendar date/);
 });
 
 test("firstPassProofRate uses the first recorded run per commit or PR and falls back without metadata", () => {
@@ -365,6 +367,22 @@ test("devdone metrics exits 1 on usage, missing path, parse, and unsupported fla
   const urlFlag = await runCli(["metrics", "README.md", "--url", "mock/index.html"]);
   assert.equal(urlFlag.code, 1, urlFlag.stderr + urlFlag.stdout);
   assert.match(urlFlag.stderr, /--url is not valid with metrics/);
+
+  const outFlag = await runCli(["metrics", "README.md", "--out", "elsewhere"]);
+  assert.equal(outFlag.code, 1, outFlag.stderr + outFlag.stdout);
+  assert.match(outFlag.stderr, /--out is not valid with metrics/);
+
+  const delayFlag = await runCli(["metrics", "README.md", "--delay", "0"]);
+  assert.equal(delayFlag.code, 1, delayFlag.stderr + delayFlag.stdout);
+  assert.match(delayFlag.stderr, /--delay is not valid with metrics/);
+
+  const formatFlag = await runCli(["metrics", "README.md", "--format", "auto"]);
+  assert.equal(formatFlag.code, 1, formatFlag.stderr + formatFlag.stdout);
+  assert.match(formatFlag.stderr, /--format is not valid with metrics/);
+
+  const badDate = await runCli(["metrics", "README.md", "--since", "2026-02-30"]);
+  assert.equal(badDate.code, 1, badDate.stderr + badDate.stdout);
+  assert.match(badDate.stderr, /--since must be a real calendar date/);
 
   const parseMetrics = await runCli(["parse", "--file", "mock/criteria.md", "--metrics", "out.jsonl"]);
   assert.equal(parseMetrics.code, 1, parseMetrics.stderr + parseMetrics.stdout);
