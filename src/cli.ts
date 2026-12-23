@@ -221,6 +221,10 @@ async function main(argv: string[]): Promise<number> {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
+  if (command !== "verify") {
+    if (values.mode !== undefined) throw new UsageError("--mode is only valid with verify.");
+    if (values["fail-fast"]) throw new UsageError("--fail-fast is only valid with verify.");
+  }
   if (command === "verify-bundle") {
     return runVerifyBundleCommand({
       dir: positionals[1],
@@ -291,10 +295,6 @@ async function main(argv: string[]): Promise<number> {
     if (values["builder-model"] !== undefined && !values["builder-model"].trim()) {
       throw new UsageError("--builder-model needs a model name.");
     }
-  } else if (values.mode !== undefined) {
-    throw new UsageError("--mode is only valid with verify.");
-  } else if (values["fail-fast"]) {
-    throw new UsageError("--fail-fast is only valid with verify.");
   }
 
   const { text, source, filePath } = await loadCriteriaText();

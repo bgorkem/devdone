@@ -37,6 +37,28 @@ test("unknown --mode values exit 1 with a UsageError", async () => {
   assert.match(cli.stderr, /Run "devdone --help" for usage/);
 });
 
+test("triage and verify-bundle reject verify-only --mode and --fail-fast", async () => {
+  const triageMode = await runCli(["triage", "--base", "main", "--mode", "sensor"]);
+  assert.equal(triageMode.code, 1, triageMode.stderr + triageMode.stdout);
+  assert.match(triageMode.stderr, /--mode is only valid with verify/);
+
+  const triageFailFast = await runCli(["triage", "--base", "main", "--fail-fast"]);
+  assert.equal(triageFailFast.code, 1, triageFailFast.stderr + triageFailFast.stdout);
+  assert.match(triageFailFast.stderr, /--fail-fast is only valid with verify/);
+
+  const bundleMode = await runCli(["verify-bundle", ".devdone/proof", "--mode", "gate"]);
+  assert.equal(bundleMode.code, 1, bundleMode.stderr + bundleMode.stdout);
+  assert.match(bundleMode.stderr, /--mode is only valid with verify/);
+
+  const bundleFailFast = await runCli(["verify-bundle", ".devdone/proof", "--fail-fast"]);
+  assert.equal(bundleFailFast.code, 1, bundleFailFast.stderr + bundleFailFast.stdout);
+  assert.match(bundleFailFast.stderr, /--fail-fast is only valid with verify/);
+
+  const parseMode = await runCli(["parse", "--file", "mock/criteria.md", "--mode", "sensor"]);
+  assert.equal(parseMode.code, 1, parseMode.stderr + parseMode.stdout);
+  assert.match(parseMode.stderr, /--mode is only valid with verify/);
+});
+
 test("--mode sensor rejects --post before the model key is required", async () => {
   const cli = await runCli([
     "verify",
