@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { parseCriteria } from "./parse-criteria.js";
+import { defaultRegistry } from "./parsers/index.js";
 import { readIssueBody, linkedIssueForPr } from "./github.js";
 import { agent } from "./agent.js";
 import { budgetFromEnv, modelFromEnv, Budget } from "./model.js";
@@ -11,7 +11,7 @@ import { startProofSession } from "./capture.js";
 import { hideOverlay } from "./overlay.js";
 import { formatComment } from "./report.js";
 import { commentOnPr } from "./comment.js";
-import type { CriterionResult, RunResult } from "./types.js";
+import type { Criterion, CriterionResult, RunResult } from "./types.js";
 import { overallVerdict } from "./types.js";
 
 const VERSION = "0.1.0";
@@ -19,22 +19,31 @@ const VERSION = "0.1.0";
 const HELP = `devdone ${VERSION} — prove a PR meets its acceptance criteria
 
 Usage:
-  devdone verify (--file <criteria.md> | --issue <n> | --pr <n>) --url <app>
+  devdone parse  (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr <n>)
+                 [--format <auto|gwt|ears|spec-kit>] [--repo <owner/name>]
+  devdone verify (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr <n>) --url <app>
+                 [--format <auto|gwt|ears|spec-kit>]
                  [--out <dir>] [--video] [--headed] [--delay <ms>]
                  [--repo <owner/name>] [--pr <n>] [--post]
   devdone --help | --version
 
 Commands:
+  parse     Parse a criteria source and print each contract, including specId
+            and sourceFormat. Does not open a browser or call the model.
   verify    Open the app in Chromium, check each criterion, save a screenshot
             per criterion (and a video with --video), write verdict.md and
             verdict.json to the output dir, and print the PR comment.
 
 Criteria source (pick one):
   -f, --file <path>    Markdown/text file with Given/When/Then lines.
+      --spec <path>    Spec file, or a Spec Kit directory that contains spec.md.
       --issue <n>      GitHub issue number; its body is read with the gh CLI.
       --pr <n>         Pull request number. For the criteria, the issue the PR
-                       closes is used (unless --file or --issue is given).
+                       closes is used (unless --file, --spec, or --issue is given).
                        Also the PR that the comment goes to.
+
+Format:
+      --format <name>  Parser to use: auto, gwt, ears, or spec-kit. Default: auto.
 
 Target:
   -u, --url <app>      URL of the running app, or a path to a local .html file.
@@ -59,9 +68,9 @@ GitHub:
                        is a DRY RUN: the comment is printed and saved only.
 
 Exit codes:
-  0  every criterion passed ("DevDone proven")
+  0  every criterion passed ("DevDone proven"), or parse succeeded
   1  usage or runtime error
-  2  no Given/When/Then criteria found
+  2  no criteria found
   3  not proven (a criterion failed, errored, or could not be mapped)
 `;
 
@@ -75,6 +84,8 @@ async function main(argv: string[]): Promise<number> {
       allowPositionals: true,
       options: {
         file: { type: "string", short: "f" },
+        spec: { type: "string" },
+        format: { type: "string", default: "auto" },
         issue: { type: "string" },
         pr: { type: "string" },
         repo: { type: "string" },
@@ -103,32 +114,51 @@ async function main(argv: string[]): Promise<number> {
     return values.help ? 0 : 1;
   }
   if (positionals.length > 1) throw new UsageError(`Unexpected argument: ${positionals[1]}`);
-  if (command !== "verify") throw new UsageError(`Unknown command: ${command}`);
+  if (command !== "verify" && command !== "parse") throw new UsageError(`Unknown command: ${command}`);
 
+  const format = values.format ?? "auto";
   const pr = numberOpt(values.pr, "--pr");
   let issue = numberOpt(values.issue, "--issue");
   if (values.file && values.issue) throw new UsageError("Use either --file or --issue, not both.");
+  if (values.spec && values.file) throw new UsageError("Use either --spec or --file, not both.");
+  if (values.spec && values.issue) throw new UsageError("Use either --spec or --issue, not both.");
 
-  async function loadCriteriaText(): Promise<{ text: string; source: string }> {
-    if (values.file) return { text: await readFile(values.file, "utf8"), source: values.file };
+  async function loadCriteriaText(): Promise<{ text: string; source: string; filePath?: string }> {
+    if (values.spec) {
+      const filePath = await resolveSpecPath(values.spec);
+      return { text: await readFile(filePath, "utf8"), source: filePath, filePath };
+    }
+    if (values.file) {
+      return { text: await readFile(values.file, "utf8"), source: values.file, filePath: values.file };
+    }
     if (issue === undefined && pr !== undefined) {
       issue = await linkedIssueForPr(pr, values.repo);
-      if (issue === undefined) throw new UsageError(`Could not find an issue linked from PR #${pr}; pass --issue or --file.`);
+      if (issue === undefined) throw new UsageError(`Could not find an issue linked from PR #${pr}; pass --issue, --file, or --spec.`);
     }
-    if (issue === undefined) throw new UsageError("Pass a criteria source: --file <path>, --issue <n> or --pr <n>.");
+    if (issue === undefined) {
+      throw new UsageError("Pass a criteria source: --file <path>, --spec <file-or-dir>, --issue <n> or --pr <n>.");
+    }
     return { text: await readIssueBody(issue, values.repo), source: `issue #${issue}` };
   }
 
-  if (!values.url) throw new UsageError("verify needs --url <app> (a URL, or a path to a local .html file).");
-  if (values.post && pr === undefined) throw new UsageError("--post needs --pr <n>.");
-  const url = toAppUrl(values.url);
-  const { text, source } = await loadCriteriaText();
-  const criteria = parseCriteria(text);
+  if (command === "verify") {
+    if (!values.url) throw new UsageError("verify needs --url <app> (a URL, or a path to a local .html file).");
+    if (values.post && pr === undefined) throw new UsageError("--post needs --pr <n>.");
+  }
+
+  const { text, source, filePath } = await loadCriteriaText();
+  const criteria = parseWithFormat(text, format, filePath);
   if (criteria.length === 0) {
-    console.error(`devdone: no Given/When/Then criteria found in ${source}.`);
+    console.error(`devdone: no criteria found in ${source}.`);
     return 2;
   }
 
+  if (command === "parse") {
+    printParsedCriteria(criteria, source, format === "auto" ? criteria[0]?.sourceFormat ?? "auto" : format);
+    return 0;
+  }
+
+  const url = toAppUrl(values.url!);
   const delayMs = delayOpt(values.delay);
   const outDir = path.resolve(values.out!);
   const model = modelFromEnv();
@@ -189,6 +219,46 @@ async function main(argv: string[]): Promise<number> {
   return overall === "pass" ? 0 : 3;
 }
 
+function parseWithFormat(text: string, format: string, filePath?: string): Criterion[] {
+  try {
+    return defaultRegistry.parse({ text, filePath }, format);
+  } catch (err) {
+    throw new UsageError((err as Error).message);
+  }
+}
+
+async function resolveSpecPath(spec: string): Promise<string> {
+  let info;
+  try {
+    info = await stat(spec);
+  } catch {
+    throw new UsageError(`Could not read --spec path "${spec}".`);
+  }
+  if (!info.isDirectory()) return spec;
+  const specFile = path.join(spec, "spec.md");
+  try {
+    const specInfo = await stat(specFile);
+    if (!specInfo.isFile()) throw new Error("not a file");
+  } catch {
+    throw new UsageError(`No spec.md found in Spec Kit directory "${spec}".`);
+  }
+  return specFile;
+}
+
+function printParsedCriteria(criteria: Criterion[], source: string, format: string) {
+  console.log(`Parsed ${criteria.length} ${criteria.length === 1 ? "criterion" : "criteria"} from ${source} (format: ${format})`);
+  for (const criterion of criteria) {
+    const spec = criterion.specId ? ` ${criterion.specId}` : "";
+    const sourceFormat = criterion.sourceFormat ?? format;
+    console.log(`\n${criterion.index}.${spec} [${sourceFormat}]`);
+    if (criterion.specId) console.log(`  specId: ${criterion.specId}`);
+    console.log(`  sourceFormat: ${sourceFormat}`);
+    if (criterion.sourceFile) console.log(`  sourceFile: ${criterion.sourceFile}`);
+    for (const step of criterion.steps) {
+      console.log(`  ${step.clause}: ${step.text}`);
+    }
+  }
+}
 
 function delayOpt(value: string | undefined): number {
   const n = Number(value ?? "0");

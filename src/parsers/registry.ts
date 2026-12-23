@@ -50,7 +50,10 @@ export class ParserRegistry {
     let bestScore = -1;
     for (const parser of this.parsers.values()) {
       const score = clampScore(parser.detect(input));
-      if (score > bestScore) {
+      // Equal positive scores prefer the later, more specific adapter so a
+      // Spec Kit spec.md is not claimed by the GWT parser that also matches
+      // its acceptance scenarios.
+      if (score > bestScore || (score === bestScore && score > 0)) {
         best = parser;
         bestScore = score;
       }
