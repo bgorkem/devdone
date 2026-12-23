@@ -40,6 +40,9 @@ export interface CriterionResult {
   modelCalls?: number;
 }
 
+/** Dual-mode `verify` operation: Loop 4 sensor feedback, or Loop 5 CI gate. */
+export type VerifyMode = "sensor" | "gate";
+
 export interface RunResult {
   url: string;
   issue?: number;
@@ -54,6 +57,67 @@ export interface RunResult {
   triage?: TriageResult;
   /** Compact evidence-bundle summary, present after `verify` writes `evidence.json`. */
   provenance?: ProvenanceSummary;
+  /** Present when `verify --mode` was specified. */
+  mode?: VerifyMode;
+  /** True when `--fail-fast` stopped the run before every criterion ran. */
+  stoppedEarly?: boolean;
+  /** Criteria that were not run because `--fail-fast` stopped the loop. */
+  skippedCount?: number;
+}
+
+/** First failing, unmapped, or error step recorded in sensor / JSON feedback. */
+export interface SensorFailingStep {
+  id: string;
+  clause: SourceStep["clause"];
+  text: string;
+  status: StepResult["status"];
+  detail?: string;
+}
+
+/** One non-passing criterion in `sensor-feedback.json` or `verify --json`. */
+export interface SensorFailure {
+  criterionIndex: number;
+  specId?: string;
+  verdict: Verdict;
+  raw: string;
+  failingStep?: SensorFailingStep;
+  detail?: string;
+  screenshot?: string;
+}
+
+/** Machine-readable repair feedback written by `verify --mode sensor`. */
+export interface SensorFeedback {
+  schemaVersion: "1";
+  mode: "sensor";
+  overall: Verdict;
+  proven: boolean;
+  passedCount: number;
+  criteriaCount: number;
+  stoppedEarly: boolean;
+  skippedCount: number;
+  modelCalls: number;
+  durationMs: number;
+  manifestSha256: string;
+  failures: SensorFailure[];
+}
+
+/** Structured stdout object printed by `verify --json`. */
+export interface VerifyJsonSummary {
+  mode: VerifyMode | null;
+  verdict: Verdict;
+  proven: boolean;
+  passedCount: number;
+  criteriaCount: number;
+  stoppedEarly: boolean;
+  skippedCount: number;
+  modelCalls: number;
+  durationMs: number;
+  triage: TriageResult | null;
+  provenance: ProvenanceSummary | null;
+  manifestSha256: string;
+  failures: SensorFailure[];
+  schemaVersion?: "1";
+  overall?: Verdict;
 }
 
 export type TriageVerdict = "auto-approvable" | "human-review-required" | "blocked";

@@ -22,6 +22,7 @@ devdone verify (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr
                [--repo <owner/name>] [--pr <n>] [--post]
                [--triage] [--base <ref>] [--policy <path>]
                [--builder-model <model>] [--strict-isolation]
+               [--mode <sensor|gate>] [--fail-fast] [--json]
 devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
                [--file <path>] [--repo <owner/name>] [--json]
 devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--digest <sha>] [--json]
@@ -47,7 +48,9 @@ After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npx` runs
 | `--triage` | verify | Also classify the pull-request or local git diff and attach the result to `verdict.json` and the PR comment. |
 | `--base <ref>` | triage, verify | Local git base ref. The diff is `git diff <base>...HEAD`. On `verify --triage`, `--pr` is used unless `--base` is set explicitly. If neither is given, the base defaults to `main`. |
 | `--policy <path>` | triage, verify | Policy JSON override. Default: `.devdone/policy.json` when that file exists. |
-| `--json` | triage, verify-bundle | Print the triage or bundle-verification result as JSON. |
+| `--json` | triage, verify, verify-bundle | Print the triage, verification, or bundle-verification result as JSON. On `verify`, stdout is only that JSON object; progress stays on stderr. |
+| `--mode <sensor\|gate>` | verify | `sensor` is Loop 4 local/agent repair: write `sensor-feedback.json` and reject `--post`. `gate` is Loop 5 CI: enable `--triage`, turn on `--strict-isolation` when a builder model is set, and append a **DevDone Gate Summary** to `GITHUB_STEP_SUMMARY` when that path is set. Omit `--mode` to keep the default verify behavior. |
+| `--fail-fast` | verify | Stop after the first criterion whose verdict is not `pass`. Records `stoppedEarly` and `skippedCount`. The overall verdict stays not proven and the process exits `3`. |
 | `--commit <sha>` | verify-bundle | Require `git.commitSha` in the manifest to match this full SHA or a prefix of at least 7 hex characters. |
 | `--digest <sha>` | verify-bundle | Require `manifestSha256` to match this 64-character hex digest. Comparison is case-insensitive after trimming. |
 | `--builder-model <model>` | verify | Builder model name recorded in `evidence.json`. When omitted, `DEVDONE_BUILDER_MODEL` is used. |
@@ -62,6 +65,7 @@ Each `verify` run writes to the output folder:
 - `verdict.md`: the PR comment text
 - `verdict.json`: the machine-readable result
 - `evidence.json`: the hashed evidence bundle for that run
+- `sensor-feedback.json`: written by `verify --mode sensor` with repair feedback for coding agents. It is not a hashed evidence artifact, so `verify-bundle` still accepts the directory.
 
 ## Using the model
 
@@ -160,6 +164,19 @@ DEVDONE_BUILDER_MODEL=gpt-4o node dist/cli.js verify --file mock/criteria.md --u
 
 `--strict-isolation` treats a matching verifier and builder model as a violation: DevDone records the finding, exits `3`, and, with `--triage`, will not leave the change `auto-approvable`.
 
+## Sensor mode, gate mode, and `--json`
+
+`devdone verify --mode sensor` is the Loop 4 repair run. It writes `sensor-feedback.json` into `--out` with `schemaVersion`, `overall`, `proven`, counts, `stoppedEarly`, `skippedCount`, `modelCalls`, `durationMs`, `manifestSha256`, and a `failures` array. Each failure names the criterion, the first failing, unmapped, or error step, the detail, and the screenshot path. `--post` is rejected so a pre-PR sandbox run cannot comment on a pull request.
+
+`devdone verify --mode gate` is the Loop 5 CI gate. It enables diff triage the same way `--triage` does, honoring `--pr`, `--base`, `--policy`, and `--repo`. When `--builder-model` or `DEVDONE_BUILDER_MODEL` is set, it also enforces `--strict-isolation`. If `GITHUB_STEP_SUMMARY` is set to a non-empty path, DevDone appends a compact **DevDone Gate Summary** with the overall verdict, criteria passed/total, triage verdict, bundle digest, and isolation status. A write failure warns on stderr and does not crash the run.
+
+`devdone verify --json` prints one JSON summary on stdout, including `mode`, `verdict`, `proven`, counts, `stoppedEarly`, `modelCalls`, `durationMs`, `triage`, `provenance`, `manifestSha256`, and `failures`. With `--mode sensor`, that object also carries the `sensor-feedback.json` fields (`schemaVersion` and `overall`).
+
+```bash
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --mode sensor --fail-fast --json
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --mode gate --base main --builder-model gpt-4o
+```
+
 What the agent does with the model:
 
 1. **Each clause.** The agent asks the model for one JSON command and sends the current page with the clause. Given and When may `reload`, `click`, `fill`, `select`, or `check`. Then is only `check`. The command names the element by role and accessible name, or by exact text.
@@ -195,8 +212,8 @@ The mock criteria need a model key. Without one, `verify` exits 1.
 2. **Parse** Given/When/Then, EARS, or Spec Kit into ordered source steps (`src/parse-criteria.ts`, with the adapters in `src/parsers/`). Every required step must run. A later step stays blocked if an earlier one fails. An unsupported instruction is `unmapped`.
 3. **Prove each criterion** (`agent.prove` in `src/agent.ts`). The model names the element and the operation. The agent runs that command through one browser session (`src/browser.ts`). Then cannot click or type. Each criterion starts in a fresh browser context.
 4. **Capture proof** with Playwright (`src/capture.ts`). The run shows the current Given, When, or Then clause in the top-right of the page (`src/overlay.ts`), so it appears in the window, the screenshots, and the video.
-5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`). With `--triage`, the same report includes the diff gate.
-6. **Triage** (`src/triage/`): optional deterministic classification of the pull-request or local git diff.
+5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`). With `--triage`, the same report includes the diff gate. `--mode sensor` also writes `sensor-feedback.json`. `--json` prints the machine-readable summary on stdout.
+6. **Triage** (`src/triage/`): optional deterministic classification of the pull-request or local git diff. `--mode gate` turns this on automatically.
 7. **Evidence bundle** (`src/provenance/`): each `verify` run hashes screenshots, video, and `verdict.json` into `evidence.json`. `devdone verify-bundle` recomputes those hashes and can check `--digest`.
 
 ## Design: three layers
@@ -212,6 +229,7 @@ During a run, DevDone draws the clause it is checking in the top-right corner of
 ```
 src/
   cli.ts              command-line entry, arguments and exit codes
+  mode.ts             --mode sensor/gate, --fail-fast feedback, --json summary, GITHUB_STEP_SUMMARY
   parse-criteria.ts   backwards-compatible parse entrypoint
   parsers/            pluggable requirement parsers (`gwt`, `ears`, and `spec-kit` adapters)
   github.ts           read an issue / a PR's linked issue / a PR diff via gh
