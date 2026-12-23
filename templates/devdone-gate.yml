@@ -1,0 +1,134 @@
+# Drop-in Loop 5 factory gate for DevDone.
+#
+# Copy this file to `.github/workflows/devdone-gate.yml` in the repository that
+# owns the app under test. Replace the "Build and start the app" step with the
+# commands that produce a running URL (or a local HTML file) for `--url`.
+#
+# Required repository secret:
+#   DEVDONE_MODEL_API_KEY
+# Optional repository variables:
+#   DEVDONE_MODEL_BASE_URL, DEVDONE_MODEL, DEVDONE_MODEL_BUDGET_TOKENS
+# Optional builder attestation:
+#   DEVDONE_BUILDER_MODEL  (enables --strict-isolation in --mode gate)
+#
+# On `pull_request`, this job:
+#   1. Builds and starts the app
+#   2. Runs `devdone verify --mode gate --pr ... --post --metrics ...`
+#   3. Uploads `.devdone/proof` as a workflow artifact
+#   4. Re-checks the bundle with `verify-bundle --commit --digest`
+
+name: DevDone Gate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: devdone-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: DevDone Loop 5 gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      # Never print this value. The CLI reads it from the environment only.
+      DEVDONE_MODEL_API_KEY: ${{ secrets.DEVDONE_MODEL_API_KEY }}
+      DEVDONE_MODEL_BASE_URL: ${{ vars.DEVDONE_MODEL_BASE_URL }}
+      DEVDONE_MODEL: ${{ vars.DEVDONE_MODEL }}
+      DEVDONE_MODEL_BUDGET_TOKENS: ${{ vars.DEVDONE_MODEL_BUDGET_TOKENS }}
+      DEVDONE_BUILDER_MODEL: ${{ vars.DEVDONE_BUILDER_MODEL }}
+      DEVDONE_METRICS_FILE: .devdone/metrics.jsonl
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install and build DevDone
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+
+      # Replace this step with the app's own install, build, and start commands.
+      # The example below serves a static production build on port 4173.
+      - name: Build and start the app
+        run: |
+          npm ci
+          npm run build
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/preview.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null http://127.0.0.1:4173/; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/preview.log
+          exit 1
+
+      - name: Run the DevDone gate
+        id: verify
+        run: |
+          set +e
+          node dist/cli.js verify \
+            --mode gate \
+            --pr "$PR_NUMBER" \
+            --url http://127.0.0.1:4173 \
+            --out .devdone/proof \
+            --post \
+            --metrics .devdone/metrics.jsonl \
+            --json > /tmp/devdone-verify.json
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          # Keep going so the artifact upload and tamper-check still run.
+          exit 0
+
+      - name: Upload the proof bundle
+        if: always() && hashFiles('.devdone/proof/evidence.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdone-proof
+          path: |
+            .devdone/proof
+            .devdone/metrics.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Independent tamper-check: recompute hashes and require the digest that
+      # verify just wrote. Prefer evidence.json; --json stdout is equivalent.
+      - name: Verify the evidence bundle
+        if: always() && hashFiles('.devdone/proof/evidence.json') != ''
+        run: |
+          DIGEST=$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const evidence = JSON.parse(readFileSync(".devdone/proof/evidence.json", "utf8"));
+            if (!evidence.manifestSha256) {
+              console.error("evidence.json is missing manifestSha256");
+              process.exit(1);
+            }
+            process.stdout.write(evidence.manifestSha256);
+          ')
+          # Same digest is also on the verify --json summary:
+          # DIGEST=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync("/tmp/devdone-verify.json","utf8")).manifestSha256)')
+          echo "Bundle digest: $DIGEST"
+          node dist/cli.js verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "$DIGEST"
+
+      - name: Report the DevDone exit code
+        if: always()
+        run: |
+          code="${{ steps.verify.outputs.exit_code }}"
+          echo "DevDone exit code: ${code:-missing}"
+          if [ "$code" != "0" ]; then
+            exit 1
+          fi
