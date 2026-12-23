@@ -1,7 +1,7 @@
 {
   "name": "devdone",
   "version": "0.1.0",
-  "description": "Prove a pull request meets the Given/When/Then acceptance criteria in its GitHub issue, in a real browser, with screenshot or video proof.",
+  "description": "Verify acceptance criteria (Given/When/Then, EARS, Spec Kit) in a real browser, with diff triage, tamper-evident provenance bundles, context isolation, and factory metrics.",
   "type": "module",
   "license": "MIT",
   "author": "Bulent Gorkem",
@@ -10,6 +10,8 @@
   },
   "files": [
     "dist",
+    "templates",
+    "docs",
     "README.md",
     "LICENSE"
   ],
@@ -22,19 +24,29 @@
     "test": "npm run build && node --test test/*.test.mjs",
     "test:e2e": "npm run build && node scripts/e2e-finance.mjs",
     "devdone": "npm run build && node dist/cli.js",
-    "mock": "npm run build && node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock"
+    "mock": "npm run build && node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
     "acceptance-criteria",
+    "given-when-then",
+    "ears",
+    "spec-kit",
     "playwright",
     "github",
     "pull-request",
     "verification",
+    "diff-triage",
+    "provenance",
+    "context-isolation",
+    "factory-metrics",
     "cli"
   ],
+  "dependencies": {
+    "playwright": "^1.57.0"
+  },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "playwright": "^1.57.0",
     "typescript": "^5.7.0"
   }
 }

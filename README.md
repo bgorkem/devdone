@@ -11,6 +11,35 @@ criteria (GWT / EARS / Spec Kit) ──► parse ──► map to browser steps 
 
 > Status: the CLI runs each criterion through the agent. The model names the HTML element and the operation. The CLI only reloads, clicks, fills, selects, or checks that element. The model is required. A missing `DEVDONE_MODEL_API_KEY` exits with a usage error.
 
+## Quick Start
+
+From this checkout:
+
+```bash
+npm install
+npx playwright install chromium
+npm run build
+
+export DEVDONE_MODEL_API_KEY=...          # never commit this
+
+npx devdone verify --file mock/criteria.md --url mock/index.html --out .devdone/proof
+npx devdone verify-bundle .devdone/proof
+```
+
+`verify` writes `evidence.json` next to the screenshots and `verdict.json`. `verify-bundle` recomputes those hashes and exits `0` when the bundle is intact.
+
+After `npm run build`, `npx devdone` runs this package's `bin` (`dist/cli.js`), including offline and with `npx --no-install`. `node dist/cli.js` is the same entry. A bare `devdone` command is not on the path in this checkout.
+
+After the package is published to npm, install it in the app repository and run the published CLI:
+
+```bash
+npm install devdone
+npx playwright install chromium
+npx devdone verify --file criteria.md --url http://127.0.0.1:4173
+```
+
+`npm install` then places `devdone` on `node_modules/.bin`. Playwright is a runtime dependency; Chromium still needs `npx playwright install chromium`.
+
 ## CLI
 
 ```
@@ -93,8 +122,105 @@ export DEVDONE_MODEL_BASE_URL=https://api.openai.com/v1
 export DEVDONE_MODEL=gpt-4o-mini
 export DEVDONE_MODEL_BUDGET_TOKENS=32000
 
-node dist/cli.js parse --file mock/criteria.md
-node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
+npx devdone parse --file mock/criteria.md
+npx devdone verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
+```
+
+What the agent does with the model:
+
+1. **Each clause.** The agent asks the model for one JSON command and sends the current page with the clause. Given and When may `reload`, `click`, `fill`, `select`, or `check`. Then is only `check`. The command names the element by role and accessible name, or by exact text.
+2. **One match.** The CLI acts on that named element only when exactly one visible match exists. Two matches are `unmapped`. The CLI does not click either one.
+3. **Checks.** `visible`, `hidden`, `text`, `value`, and `count` read the named element. The CLI does not search the page for a number, a row, a list, or a bar.
+4. **No fallback.** If the budget is spent, the call fails, or the JSON fails validation, the step is `unmapped`.
+
+## Usage Examples
+
+These commands assume `DEVDONE_MODEL_API_KEY` is set and the app is reachable at `--url`. In this checkout, `npx devdone` and `node dist/cli.js` are equivalent after `npm run build`.
+
+### Given/When/Then (`--file` / `--issue` / `--pr`)
+
+```bash
+npx devdone parse --file mock/criteria.md
+npx devdone verify --file mock/criteria.md --url mock/index.html --out .devdone/proof
+
+npx devdone parse --issue 2
+npx devdone verify --issue 2 --url http://127.0.0.1:4173
+
+npx devdone parse --pr 24
+npx devdone verify --pr 24 --url http://127.0.0.1:4173
+npx devdone verify --pr 24 --url http://127.0.0.1:4173 --post
+```
+
+`--pr` reads the linked issue ("Closes #n") unless `--file`, `--spec`, or `--issue` is given. `--post` needs `--pr` and actually sends the comment.
+
+### EARS / AWS Kiro requirements (`--format ears`)
+
+```bash
+npx devdone parse --file requirements.md --format ears
+npx devdone verify --file requirements.md --format ears --url http://127.0.0.1:4173
+```
+
+`--format auto` (the default) picks `gwt`, `ears`, or `spec-kit` from the criteria the matching parser actually recognizes. Pass `--format ears` to require the EARS / Kiro parser.
+
+### GitHub Spec Kit (`--spec specs/...`)
+
+```bash
+npx devdone parse --spec specs/001-expenses
+npx devdone parse --spec specs/001-expenses/spec.md --format spec-kit
+npx devdone verify --spec specs/001-expenses --url http://127.0.0.1:4173
+```
+
+A Spec Kit directory is resolved to `spec.md` inside it. `--spec` cannot be combined with `--file` or `--issue`.
+
+### Loop 4 local/agent repair (`--mode sensor --fail-fast --json`)
+
+```bash
+npx devdone verify --file mock/criteria.md --url mock/index.html \
+  --mode sensor --fail-fast --json --out .devdone/proof
+```
+
+`--mode sensor` writes `.devdone/proof/sensor-feedback.json` and rejects `--post`. `--fail-fast` stops after the first criterion that does not pass and exits `3`. `--json` prints the same repair object on stdout. Read the feedback file for the first failing step and screenshot path:
+
+```bash
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  const feedback = JSON.parse(readFileSync(".devdone/proof/sensor-feedback.json", "utf8"));
+  console.log(feedback.overall, feedback.failures);
+'
+```
+
+### Loop 5 CI merge gate (`--mode gate --pr <n> --post --builder-model ...`)
+
+```bash
+npx devdone verify --pr 24 --url http://127.0.0.1:4173 \
+  --mode gate --post --builder-model gpt-4o \
+  --metrics .devdone/metrics.jsonl
+```
+
+`--mode gate` enables triage, turns on `--strict-isolation` when a builder model is set, and appends a **DevDone Gate Summary** to `GITHUB_STEP_SUMMARY` when that path is set. See [CI Pipeline Integration](#ci-pipeline-integration).
+
+### Standalone diff triage (`devdone triage --base main`)
+
+```bash
+npx devdone triage --base main
+npx devdone triage --pr 24 --json
+```
+
+`triage` classifies the diff. It does not open a browser or call the model.
+
+### Out-of-band tamper check (`devdone verify-bundle`)
+
+```bash
+npx devdone verify-bundle .devdone/proof --commit <sha> --digest <sha>
+```
+
+Pass the commit SHA and a `manifestSha256` digest recorded separately from the proof directory, such as the value printed by `verify` or saved from `verify --json`. A rewritten manifest fails even if its self-hash is consistent.
+
+### Factory health KPIs (`devdone metrics`)
+
+```bash
+npx devdone metrics .devdone/metrics.jsonl --since 7d
+npx devdone metrics .devdone/proof --json
 ```
 
 ## Spec Kit, EARS, and `--format`
@@ -104,9 +230,9 @@ node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .dev
 GitHub Spec Kit features live in a directory that contains `spec.md`. Pass either the file or the directory:
 
 ```bash
-node dist/cli.js parse --spec specs/001-expenses
-node dist/cli.js parse --spec specs/001-expenses/spec.md --format spec-kit
-node dist/cli.js verify --spec specs/001-expenses --url http://127.0.0.1:4173
+npx devdone parse --spec specs/001-expenses
+npx devdone parse --spec specs/001-expenses/spec.md --format spec-kit
+npx devdone verify --spec specs/001-expenses --url http://127.0.0.1:4173
 ```
 
 The Spec Kit parser reads:
@@ -122,10 +248,10 @@ The Spec Kit parser reads:
 `devdone triage` classifies a pull-request or local git diff. It does not open a browser or call the model.
 
 ```bash
-node dist/cli.js triage --base main
-node dist/cli.js triage --pr 24 --json
-node dist/cli.js verify --file mock/criteria.md --url mock/index.html --triage --base main
-node dist/cli.js verify --pr 24 --url http://127.0.0.1:4173 --triage --policy .devdone/policy.json
+npx devdone triage --base main
+npx devdone triage --pr 24 --json
+npx devdone verify --file mock/criteria.md --url mock/index.html --triage --base main
+npx devdone verify --pr 24 --url http://127.0.0.1:4173 --triage --policy .devdone/policy.json
 ```
 
 The verdict is `auto-approvable`, `human-review-required`, or `blocked`. `verify --triage` writes that result to `verdict.json` and adds a **Gate & Triage** section to `verdict.md` and the PR comment. A failed, unmapped, or errored verification cannot stay `auto-approvable`; DevDone records it as `blocked` and keeps the diff findings.
@@ -154,9 +280,9 @@ Each `devdone verify` run writes `evidence.json` next to `verdict.json` and `ver
 `devdone verify-bundle <dir>` checks an existing proof directory that already contains `evidence.json` and the hashed artifacts. It recomputes `manifestSha256` and each artifact SHA-256, rejects path traversal and symlink escapes, and can require `--commit`, `--spec`, or `--digest` to match the recorded provenance. `--digest` is the out-of-band check: pass the digest you trust, and a rewritten manifest fails even if its self-hash is consistent. Exit `0` means the bundle is intact, `3` means tampering or a mismatch, and `1` means the directory or manifest is missing.
 
 ```bash
-node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/proof
-node dist/cli.js verify-bundle .devdone/proof
-node dist/cli.js verify-bundle .devdone/proof --commit HEADSHA --spec mock/criteria.md --digest MANIFESTSHA --json
+npx devdone verify --file mock/criteria.md --url mock/index.html --out .devdone/proof
+npx devdone verify-bundle .devdone/proof
+npx devdone verify-bundle .devdone/proof --commit HEADSHA --spec mock/criteria.md --digest MANIFESTSHA --json
 ```
 
 ## Context isolation
@@ -164,8 +290,8 @@ node dist/cli.js verify-bundle .devdone/proof --commit HEADSHA --spec mock/crite
 The verifier sees the app URL, the criteria, and the current page. Builder transcripts, notes, and implementation plans stay out of that context. `evidence.json` records `mode: "isolated-verifier"`, the verifier model (`DEVDONE_MODEL`), the optional builder model, and whether those names are independent after normalizing case and provider prefixes.
 
 ```bash
-node dist/cli.js verify --file mock/criteria.md --url mock/index.html --builder-model gpt-4o
-DEVDONE_BUILDER_MODEL=gpt-4o node dist/cli.js verify --file mock/criteria.md --url mock/index.html --strict-isolation
+npx devdone verify --file mock/criteria.md --url mock/index.html --builder-model gpt-4o
+DEVDONE_BUILDER_MODEL=gpt-4o npx devdone verify --file mock/criteria.md --url mock/index.html --strict-isolation
 ```
 
 `--strict-isolation` treats a matching verifier and builder model as a violation: DevDone records the finding, exits `3`, and, with `--triage`, will not leave the change `auto-approvable`.
@@ -179,8 +305,8 @@ DEVDONE_BUILDER_MODEL=gpt-4o node dist/cli.js verify --file mock/criteria.md --u
 `devdone verify --json` prints one JSON summary on stdout, including `mode`, `verdict`, `proven`, counts, `stoppedEarly`, `modelCalls`, `durationMs`, `triage`, `provenance`, `manifestSha256`, and `failures`. With `--mode sensor`, that object also carries the `sensor-feedback.json` fields (`schemaVersion` and `overall`).
 
 ```bash
-node dist/cli.js verify --file mock/criteria.md --url mock/index.html --mode sensor --fail-fast --json
-node dist/cli.js verify --file mock/criteria.md --url mock/index.html --mode gate --base main --builder-model gpt-4o
+npx devdone verify --file mock/criteria.md --url mock/index.html --mode sensor --fail-fast --json
+npx devdone verify --file mock/criteria.md --url mock/index.html --mode gate --base main --builder-model gpt-4o
 ```
 
 ## Factory metrics
@@ -192,21 +318,18 @@ node dist/cli.js verify --file mock/criteria.md --url mock/index.html --mode gat
 The report includes total runs, pass rate, first-pass proof rate (the share of distinct commits or PRs whose first recorded run passed; runs without commit or PR metadata each count as their own group), average sensor retries before a gate pass (`n/a` when no sensor-to-gate sequence exists), triage verdict shares and top triggered rules, median and p95 latency and model calls, and isolation compliance for gate runs and for every run that recorded isolation metadata.
 
 ```bash
-node dist/cli.js verify --file mock/criteria.md --url mock/index.html --metrics .devdone/metrics.jsonl
-node dist/cli.js metrics .devdone/metrics.jsonl --since 7d --mode gate
-node dist/cli.js metrics .devdone/proof --json
+npx devdone verify --file mock/criteria.md --url mock/index.html --metrics .devdone/metrics.jsonl
+npx devdone metrics .devdone/metrics.jsonl --since 7d --mode gate
+npx devdone metrics .devdone/proof --json
 ```
 
-Copy [`templates/devdone-gate.yml`](templates/devdone-gate.yml) into `.github/workflows/` for a drop-in Loop 5 gate. The workflow checks out this repository at `DEVDONE_REF` (pin a tag or commit SHA), runs on `pull_request`, starts the app, runs `devdone verify --mode gate --pr "$PR_NUMBER" --post --metrics .devdone/metrics.jsonl`, uploads `.devdone/proof`, then re-checks the bundle with `devdone verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "$DIGEST"`. `DIGEST` is `manifestSha256` from `evidence.json` (the same value is on `verify --json`).
+## CI Pipeline Integration
 
-What the agent does with the model:
+Copy [`templates/devdone-gate.yml`](templates/devdone-gate.yml) into `.github/workflows/` for a drop-in Loop 5 gate. The workflow checks out this repository at `DEVDONE_REF` (pin a tag or commit SHA), runs on `pull_request`, starts the app, runs `devdone verify --mode gate --pr "$PR_NUMBER" --post --metrics .devdone/metrics.jsonl`, uploads `.devdone/proof`, then re-checks the bundle with `devdone verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "$DIGEST"`. Record `DIGEST` from the **Bundle digest** in `GITHUB_STEP_SUMMARY` or from `verify --json` at run time. That recorded value is the independent `--digest` check.
 
-1. **Each clause.** The agent asks the model for one JSON command and sends the current page with the clause. Given and When may `reload`, `click`, `fill`, `select`, or `check`. Then is only `check`. The command names the element by role and accessible name, or by exact text.
-2. **One match.** The CLI acts on that named element only when exactly one visible match exists. Two matches are `unmapped`. The CLI does not click either one.
-3. **Checks.** `visible`, `hidden`, `text`, `value`, and `count` read the named element. The CLI does not search the page for a number, a row, a list, or a bar.
-4. **No fallback.** If the budget is spent, the call fails, or the JSON fails validation, the step is `unmapped`.
+The step-by-step recipe, including the repository secret, optional variables, branch protection, `GITHUB_STEP_SUMMARY`, generic CI, and metrics retention, is in [`docs/CI.md`](docs/CI.md).
 
-CI reads the same variables. `DEVDONE_MODEL_API_KEY` comes from the repository secret and is required for issue verification. The other three can be repository variables. See [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml).
+CI reads the same model variables as a local shell. `DEVDONE_MODEL_API_KEY` comes from the repository secret and is required for issue verification. `DEVDONE_MODEL_BASE_URL`, `DEVDONE_MODEL`, and `DEVDONE_MODEL_BUDGET_TOKENS` can be repository variables. This repository's own pull-request job is [`.github/workflows/devdone.yml`](.github/workflows/devdone.yml).
 
 ## Try it on the mock app
 
@@ -217,11 +340,11 @@ npm install
 npx playwright install chromium
 npm run build
 
-node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
-node dist/cli.js verify --file mock/criteria-failing.md --url mock/index.html --out .devdone/mock-failing --video
+npx devdone verify --file mock/criteria.md --url mock/index.html --out .devdone/mock
+npx devdone verify --file mock/criteria-failing.md --url mock/index.html --out .devdone/mock-failing --video
 
 # Demo run you can watch: show the browser and pause 1 second between steps.
-node dist/cli.js verify --file mock/criteria.md --url mock/index.html --headed --delay 1000 --video
+npx devdone verify --file mock/criteria.md --url mock/index.html --headed --delay 1000 --video
 ```
 
 `mock/criteria-failing.md` contains one deliberately wrong expectation, clearly labelled, to show a failed check.
@@ -241,7 +364,7 @@ The mock criteria need a model key. Without one, `verify` exits 1.
 
 ## Design: three layers
 
-The CI job, the LLM agent, and the deterministic CLI are described in [docs/DESIGN.md](docs/DESIGN.md). The CLI acts on the page only through `src/browser.ts`.
+The CI job, the LLM agent, and the deterministic CLI are described in [docs/DESIGN.md](docs/DESIGN.md). The CLI acts on the page only through `src/browser.ts`. Pipeline setup is in [docs/CI.md](docs/CI.md).
 
 ## Step overlay
 
@@ -266,6 +389,9 @@ src/
   overlay.ts          Given/When/Then step label in the top-right of the page
   report.ts           verdict markdown ("DevDone proven" / "DevDone not proven")
   comment.ts          PR comment via gh, dry run by default
+docs/DESIGN.md               three-layer architecture and model decisions
+docs/CI.md                   GitHub Actions, generic CI, and factory metrics retention
+docs/ROADMAP.md              working plan for the CLI and the Finance Tracker
 mock/                        static mock page and sample criteria for trying the CLI
 reference/finance-tracker/   five-stage reference app, through the monthly bar chart
 test/                        unit tests, fixtures, and Finance Tracker browser regressions
@@ -294,8 +420,7 @@ Each check reads the element the model named. Exact text must match. Unsupported
 
 - **`--pr` is untested.** `src/github.ts` reads an issue body, or the issue linked from a pull request, with the `gh` CLI. `--issue` was run locally against issue #2 for the finance-tracker shell. `--pr` has not been run against a real pull request.
 - **Proof files are not attached to the comment.** Screenshots and video stay in the output folder. The comment names those paths and says attaching them is still a TODO (`src/report.ts`). `--post` sends the comment text only.
-- **Invoke the CLI with `node dist/cli.js` or `npx devdone`.** Both work after `npm run build`. `npx` uses this package's `bin` and does not need `node_modules/.bin/devdone` or a copy from the registry. A bare `devdone` command is not on the path.
-- **Playwright is a devDependency.** `npm install` in this repo installs it, and `src/capture.ts` imports it when a run starts. A published install that omits devDependencies would not include it. Moving it to `dependencies` is still open.
+- **Invoke the CLI with `node dist/cli.js` or `npx devdone`.** Both work after `npm run build`. `npx` uses this package's `bin` and does not need `node_modules/.bin/devdone` or a copy from the registry. A bare `devdone` command is not on the path in this checkout. After a published install, `npx devdone` and `node_modules/.bin/devdone` both work.
 
 ## Licence
 
