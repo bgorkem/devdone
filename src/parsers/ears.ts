@@ -31,7 +31,7 @@ interface RequirementContext {
 export function parseEars(input: ParseInput): Criterion[] {
   const criteria: Criterion[] = [];
   const lines = input.text.replace(/\r\n?/g, "\n").split("\n");
-  let fence = "";
+  let fence: { char: string; length: number } | undefined;
   let section: "requirements" | "requirement" | "acceptance" | undefined;
   let sectionLevel = 0;
   let requirement: RequirementContext | undefined;
@@ -40,13 +40,22 @@ export function parseEars(input: ParseInput): Criterion[] {
   const pendingStandalone: { text: string; line: number; raw: string }[] = [];
 
   const nextSpecId = (explicit?: string): string => {
-    if (explicit) return explicit;
     if (requirement) {
       requirement.itemIndex += 1;
+      if (explicit) {
+        const synced = itemIndexFromExplicit(explicit, requirement);
+        if (synced !== undefined) requirement.itemIndex = Math.max(requirement.itemIndex, synced);
+        return explicit;
+      }
       if (requirement.number) return `REQ-${requirement.number}.${requirement.itemIndex}`;
       if (requirement.headingId) return `${requirement.headingId}.${requirement.itemIndex}`;
     }
     unheadedIndex += 1;
+    if (explicit) {
+      const synced = /^EARS-(\d+)$/i.exec(explicit);
+      if (synced) unheadedIndex = Math.max(unheadedIndex, Number(synced[1]));
+      return explicit;
+    }
     return `EARS-${unheadedIndex}`;
   };
 
@@ -92,10 +101,16 @@ export function parseEars(input: ParseInput): Criterion[] {
   };
 
   for (const [i, line] of lines.entries()) {
-    const marker = /^\s*(```+|~~~+)/.exec(line)?.[1];
-    if (marker && (!fence || fence === marker)) {
-      fence = fence ? "" : marker;
-      continue;
+    const marker = readFence(line);
+    if (marker) {
+      if (!fence) {
+        fence = { char: marker.char, length: marker.length };
+        continue;
+      }
+      if (marker.char === fence.char && marker.length >= fence.length && marker.closing) {
+        fence = undefined;
+        continue;
+      }
     }
     if (fence) continue;
 
@@ -184,6 +199,25 @@ function extractSpecId(text: string): { id: string; length: number } | undefined
   const match = SPEC_ID_RE.exec(text);
   if (!match) return undefined;
   return { id: match[1]!.toUpperCase(), length: match[0].length };
+}
+
+function readFence(line: string): { char: string; length: number; closing: boolean } | undefined {
+  const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+  if (!match) return undefined;
+  const marker = match[1]!;
+  return { char: marker[0]!, length: marker.length, closing: (match[2] ?? "").trim() === "" };
+}
+
+function itemIndexFromExplicit(explicit: string, requirement: RequirementContext): number | undefined {
+  if (requirement.number) {
+    const match = new RegExp(`^REQ-${requirement.number}\\.(\\d+)$`, "i").exec(explicit);
+    if (match) return Number(match[1]);
+  }
+  if (requirement.headingId) {
+    const match = new RegExp(`^${requirement.headingId}\\.(\\d+)$`, "i").exec(explicit);
+    if (match) return Number(match[1]);
+  }
+  return undefined;
 }
 
 function parseRequirementHeading(heading: string): { number?: string; headingId?: string } | undefined {

@@ -131,6 +131,15 @@ test("extracts explicit spec IDs and derives EARS-n when unheaded", () => {
   });
   assert.deepEqual(unheaded.map((c) => c.specId), ["EARS-1", "EARS-2"]);
   assert.equal(unheaded[0].sourceFile, undefined);
+
+  const mixed = parseEars({
+    text: `### Requirement 1
+#### Acceptance Criteria
+1. REQ-1.2 WHEN the user logs out, the system shall clear the session
+2. THE system SHALL keep an audit log
+`,
+  });
+  assert.deepEqual(mixed.map((c) => c.specId), ["REQ-1.2", "REQ-1.3"]);
 });
 
 test("preserves unparsed requirement lines as unsupported so overallVerdict stays unmapped", () => {
@@ -174,6 +183,16 @@ test("ignores EARS statements inside fenced code blocks", () => {
   assert.deepEqual(criteria[0].then, ["render the home page"]);
   assert.equal(earsParser.detect({ text }), 1);
   assert.equal(earsParser.detect({ text: "```\nWHEN x, the system shall y\n```" }), 0);
+
+  const longerClose = [
+    "```",
+    "WHEN the user clicks Save, the system shall persist the draft",
+    "````",
+    "THE system SHALL render the home page",
+  ].join("\n");
+  const afterLongerClose = parseEars({ text: longerClose });
+  assert.equal(afterLongerClose.length, 1);
+  assert.deepEqual(afterLongerClose[0].then, ["render the home page"]);
 });
 
 test("ears detect scores only statements parseEars actually recognizes", () => {
