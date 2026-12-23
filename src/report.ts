@@ -60,18 +60,26 @@ function formatProvenanceSection(provenance: ProvenanceSummary): string[] {
   lines.push("### Provenance & Attestation");
   lines.push("");
   if (provenance.commitSha) {
-    lines.push(`Commit: \`${escapeMarkdown(shortCommit(provenance.commitSha))}\``);
+    lines.push(`Commit: ${markdownCodeSpan(shortCommit(provenance.commitSha))}`);
   }
   const specIds = provenance.specIds.length
     ? provenance.specIds.map((id) => escapeMarkdown(id)).join(", ")
     : "none";
-  lines.push(`Spec sha256: \`${escapeMarkdown(provenance.specSha256)}\` · Spec IDs: ${specIds}`);
+  if (provenance.specSha256) {
+    lines.push(`Spec sha256: ${markdownCodeSpan(provenance.specSha256)} · Spec IDs: ${specIds}`);
+  } else {
+    lines.push(`Spec IDs: ${specIds}`);
+  }
   lines.push(`Artifacts: ${provenance.artifactCount}`);
-  lines.push(`Bundle digest: \`${escapeMarkdown(provenance.manifestSha256)}\``);
-  const verifier = provenance.verifierModel ? escapeMarkdown(provenance.verifierModel) : "unset";
-  const builder = provenance.builderModel ? escapeMarkdown(provenance.builderModel) : "unset";
+  if (provenance.manifestSha256) {
+    lines.push(`Bundle digest: ${markdownCodeSpan(provenance.manifestSha256)}`);
+  }
+  const verifier = provenance.verifierModel || "unset";
+  const builder = provenance.builderModel || "unset";
   const independent = provenance.independentModel ? "yes" : "no";
-  lines.push(`Verifier: \`${verifier}\` · Builder: \`${builder}\` · Independent: ${independent}`);
+  lines.push(
+    `Verifier: ${markdownCodeSpan(verifier)} · Builder: ${markdownCodeSpan(builder)} · Independent: ${independent}`,
+  );
   if (provenance.isolationViolation) {
     lines.push("");
     lines.push(
@@ -120,4 +128,17 @@ export function escapeMarkdown(value: string): string {
     .replace(/\\/g, "\\\\")
     .replace(/([`*_{}[\]()#|<>])/g, "\\$1")
     .replace(/\r?\n/g, " ");
+}
+
+/**
+ * Render a Markdown code span whose delimiter is longer than any backtick run
+ * in `value`. Backslash escaping does not work inside code spans.
+ */
+export function markdownCodeSpan(value: string): string {
+  const text = value.replace(/\r?\n/g, " ");
+  const runs = text.match(/`+/g) ?? [];
+  const longest = runs.reduce((max, run) => Math.max(max, run.length), 0);
+  const fence = "`".repeat(longest + 1);
+  const pad = longest > 0 || text.startsWith(" ") || text.endsWith(" ") ? " " : "";
+  return `${fence}${pad}${text}${pad}${fence}`;
 }

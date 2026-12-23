@@ -103,11 +103,25 @@ test("formatComment renders Provenance & Attestation and escapes dynamic strings
     },
   });
   assert.match(escaped, /Spec IDs: US1\.S1\\\|pipe/);
-  assert.match(escaped, /Verifier: `gpt-4o\\`mini`/);
-  assert.match(escaped, /Builder: `gpt-4o\\\*builder`/);
+  assert.match(escaped, /Verifier: `` gpt-4o`mini ``/);
+  assert.match(escaped, /Builder: `gpt-4o\*builder`/);
   assert.match(escaped, /Independent: no/);
   assert.match(escaped, /\*\*Strict isolation violation:\*\*/);
   assert.equal(escaped.includes("Commit:"), false);
+  assert.equal(escaped.includes("Verifier: `gpt-4o`mini`"), false);
+
+  const digestless = formatComment({
+    ...passingRun,
+    provenance: {
+      manifestFile: "evidence.json",
+      specSha256: "e".repeat(64),
+      specIds: [],
+      artifactCount: 2,
+      independentModel: true,
+    },
+  });
+  assert.match(digestless, /### Provenance & Attestation/);
+  assert.doesNotMatch(digestless, /Bundle digest:/);
 });
 
 test("help text documents provenance, isolation, and --digest flags", async () => {
