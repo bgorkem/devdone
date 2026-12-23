@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseCriteria } from "../dist/parse-criteria.js";
-import { gwtParser, ParserRegistry, createDefaultRegistry } from "../dist/parsers/index.js";
+import { gwtParser, earsParser, ParserRegistry, createDefaultRegistry } from "../dist/parsers/index.js";
 import { overallVerdict } from "../dist/types.js";
 
 const gwtText = 'Given the page loads, then the text "Hello" is visible.';
@@ -26,6 +26,7 @@ test("ParserRegistry auto-detection uses the built-in gwt parser for Given/When/
   const registry = createDefaultRegistry();
   assert.equal(registry.resolve("auto", { text: gwtText }).id, "gwt");
   assert.ok(gwtParser.detect({ text: gwtText }) > gwtParser.detect({ text: "plain notes" }));
+  assert.equal(earsParser.detect({ text: gwtText }), 0);
 });
 
 test("gwt detect scores only clauses parseGwt actually recognizes", () => {
@@ -58,8 +59,8 @@ test("ParserRegistry explicit format selection ignores a higher auto score", () 
 test("ParserRegistry throws a clear error for an unknown format", () => {
   const registry = createDefaultRegistry();
   assert.throws(
-    () => registry.resolve("ears", { text: gwtText }),
-    /Unknown requirements format "ears"\. Registered formats: gwt\./,
+    () => registry.resolve("spec-kit", { text: gwtText }),
+    /Unknown requirements format "spec-kit"\. Registered formats: gwt, ears\./,
   );
 });
 
