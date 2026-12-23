@@ -17,6 +17,12 @@ export interface Criterion {
   given: string[];
   when: string[];
   then: string[];
+  /** Identifier from the source spec, when the format provides one. */
+  specId?: string;
+  /** Parser format that produced this criterion, such as `"gwt"`. */
+  sourceFormat?: string;
+  /** File the criterion was read from, when a path was provided. */
+  sourceFile?: string;
 }
 
 type Verdict = "pass" | "fail" | "unmapped" | "error";
