@@ -28,6 +28,24 @@ test("ParserRegistry auto-detection uses the built-in gwt parser for Given/When/
   assert.ok(gwtParser.detect({ text: gwtText }) > gwtParser.detect({ text: "plain notes" }));
 });
 
+test("gwt detect scores only clauses parseGwt actually recognizes", () => {
+  const fenced = "```\nGiven the page loads, when the button is clicked, then Hello is visible\n```";
+  const prose = "The ticket was given a title. When it shipped, then the notes mentioned Then.";
+  assert.equal(parseCriteria(fenced).length, 0);
+  assert.equal(parseCriteria(prose).length, 0);
+  assert.equal(gwtParser.detect({ text: fenced }), 0);
+  assert.equal(gwtParser.detect({ text: prose }), 0);
+
+  const other = {
+    id: "other",
+    detect() { return 0.5; },
+    parse() { return [{ index: 1, raw: "other", steps: [], given: [], when: [], then: [] }]; },
+  };
+  const registry = new ParserRegistry().register(gwtParser).register(other);
+  assert.equal(registry.resolve("auto", { text: fenced }).id, "other");
+  assert.equal(registry.resolve("auto", { text: gwtText }).id, "gwt");
+});
+
 test("ParserRegistry explicit format selection ignores a higher auto score", () => {
   const chosen = [{ index: 1, raw: "explicit", steps: [], given: [], when: [], then: [] }];
   const registry = new ParserRegistry()

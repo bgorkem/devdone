@@ -154,15 +154,15 @@ function tagCriteria(criteria: Criterion[], input: ParseInput): Criterion[] {
 }
 
 function detectGwt(input: ParseInput): number {
-  const text = input.text;
-  const given = /\bgiven\b/i.test(text);
-  const when = /\bwhen\b/i.test(text);
-  const then = /\bthen\b/i.test(text);
-  const hits = Number(given) + Number(when) + Number(then);
-  if (hits === 0) return 0;
-  if (hits === 1) return 0.4;
-  if (hits === 2) return 0.7;
-  return 1;
+  const clauses = new Set(
+    parseGwt(input.text)
+      .flatMap((criterion) => criterion.steps.map((step) => step.clause))
+      .filter((clause) => clause !== "unsupported"),
+  );
+  if (clauses.size === 0) return 0;
+  if (clauses.has("given") && clauses.has("then")) return 1;
+  if (clauses.has("given") || clauses.has("then")) return 0.6;
+  return 0.4;
 }
 
 /** Built-in Given/When/Then adapter. */
