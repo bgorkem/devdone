@@ -127,8 +127,7 @@ export default function App() {
             ))}
           </tbody>
         </table>
-        {/* Intentional bug for DevDone CI: total stays on unfiltered expenses. */}
-        <p className="total">{totalLabel(expenses)}</p>
+        <p className="total">{totalLabel(visibleExpenses)}</p>
       </section>
       <figure className="chart" aria-label="Monthly spending">
         <h2>Monthly spending</h2>
