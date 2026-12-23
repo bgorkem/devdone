@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -19,6 +19,11 @@ import { startProofSession } from "./capture.js";
 import { hideOverlay } from "./overlay.js";
 import { formatComment } from "./report.js";
 import { commentOnPr } from "./comment.js";
+import {
+  BundleUsageError,
+  formatEvidenceSummary,
+  verifyEvidenceBundle,
+} from "./provenance/index.js";
 import type { Criterion, CriterionResult, RunResult, TriageResult } from "./types.js";
 import { overallVerdict } from "./types.js";
 
@@ -36,6 +41,7 @@ Usage:
                  [--triage] [--base <ref>] [--policy <path>]
   devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
                  [--repo <owner/name>] [--json]
+  devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--json]
   devdone --help | --version
 
 Commands:
@@ -47,6 +53,9 @@ Commands:
             With --triage, also classify the pull-request or local git diff.
   triage    Classify a pull-request or local git diff as auto-approvable,
             human-review-required, or blocked. Does not run verify.
+  verify-bundle
+            Recompute hashes for an evidence bundle directory and check
+            evidence.json. Does not run verify or write a new bundle.
 
 Criteria source (pick one):
   -f, --file <path>    Markdown/text file with Given/When/Then lines.
@@ -90,13 +99,21 @@ Triage:
       --policy <path>  Policy JSON override. Default: .devdone/policy.json if present.
       --json           Print the TriageResult as JSON.
 
+Evidence bundle:
+      --commit <sha>   On verify-bundle, require git.commitSha to match this
+                       full SHA or a prefix of at least 7 hex characters.
+      --spec <path>    On verify-bundle, hash this file and require it to match
+                       spec.sha256 in the manifest.
+      --json           Print the verify-bundle result as JSON.
+
 Exit codes:
-  0  every criterion passed ("DevDone proven"), parse succeeded, or triage is
-     auto-approvable / human-review-required
-  1  usage or runtime error
+  0  every criterion passed ("DevDone proven"), parse succeeded, triage is
+     auto-approvable / human-review-required, or the evidence bundle is intact
+  1  usage or runtime error, or verify-bundle is missing the directory or manifest
   2  no criteria found
-  3  not proven (a criterion failed, errored, or could not be mapped), or
-     triage verdict is blocked
+  3  not proven (a criterion failed, errored, or could not be mapped),
+     triage verdict is blocked, or verify-bundle found tampering or a
+     --commit / --spec mismatch
 `;
 
 class UsageError extends Error {}
@@ -124,6 +141,7 @@ async function main(argv: string[]): Promise<number> {
         base: { type: "string" },
         policy: { type: "string" },
         json: { type: "boolean", default: false },
+        commit: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
         version: { type: "boolean", short: "v", default: false },
       },
@@ -141,6 +159,15 @@ async function main(argv: string[]): Promise<number> {
   if (values.help || !command) {
     console.log(HELP);
     return values.help ? 0 : 1;
+  }
+  if (command === "verify-bundle") {
+    return runVerifyBundleCommand({
+      dir: positionals[1],
+      extra: positionals[2],
+      commit: values.commit,
+      specPath: values.spec,
+      json: values.json === true,
+    });
   }
   if (positionals.length > 1) throw new UsageError(`Unexpected argument: ${positionals[1]}`);
   if (command !== "verify" && command !== "parse" && command !== "triage") {
@@ -295,6 +322,45 @@ async function main(argv: string[]): Promise<number> {
 
   if (triage?.verdict === "blocked") return 3;
   return overall === "pass" ? 0 : 3;
+}
+
+async function runVerifyBundleCommand(opts: {
+  dir?: string;
+  extra?: string;
+  commit?: string;
+  specPath?: string;
+  json: boolean;
+}): Promise<number> {
+  if (!opts.dir) throw new UsageError("verify-bundle needs a directory: devdone verify-bundle <dir>.");
+  if (opts.extra) throw new UsageError(`Unexpected argument: ${opts.extra}`);
+  if (opts.commit !== undefined) {
+    const commit = opts.commit.trim();
+    if (commit.length < 7 || !/^[0-9a-f]+$/i.test(commit)) {
+      throw new UsageError(`--commit must be a hex SHA or prefix of at least 7 characters, got "${opts.commit}".`);
+    }
+  }
+  if (opts.specPath !== undefined && !opts.specPath) {
+    throw new UsageError("--spec needs a path.");
+  }
+  if (opts.specPath) {
+    try {
+      await access(opts.specPath);
+    } catch {
+      throw new UsageError(`Could not read --spec path "${opts.specPath}".`);
+    }
+  }
+  try {
+    const result = await verifyEvidenceBundle(opts.dir, {
+      expectedCommit: opts.commit,
+      expectedSpecPath: opts.specPath,
+    });
+    if (opts.json) console.log(JSON.stringify(result, null, 2));
+    else console.log(formatEvidenceSummary(result, opts.dir));
+    return result.ok ? 0 : 3;
+  } catch (err) {
+    if (err instanceof BundleUsageError) throw new UsageError(err.message);
+    throw err;
+  }
 }
 
 async function runTriageCommand(opts: {
