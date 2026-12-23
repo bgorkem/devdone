@@ -40,7 +40,7 @@ The accompanying demo is a personal finance tracker in five stages. A later scra
 - Model: `DEVDONE_MODEL_API_KEY` is required. `DEVDONE_MODEL_BASE_URL`, `DEVDONE_MODEL`, and `DEVDONE_MODEL_BUDGET_TOKENS` have defaults. Set them in the environment, not as CLI arguments. The CLI does not read `.env`. The model names the element. A missing key exits 1.
 - A check reads only the element the model named. The CLI has no phrase matchers for text, numbers, rows, lists, or bars.
 - Version 1 has no cache. Each clause is sent to the model.
-- `src/browser.ts` is the only mutation path. `src/parse-criteria.ts` splits a clause on "and" outside quotes.
+- `src/browser.ts` is the only mutation path. `src/parse-criteria.ts` is the parse entrypoint; `src/parsers/gwt.ts` splits a clause on "and" outside quotes.
 - `agent.prove` in `src/agent.ts` proves each criterion in source order. A clause with no proof is `unmapped`, never a pass. Each criterion starts in a fresh browser context.
 
 ## Known gaps

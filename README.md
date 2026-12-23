@@ -97,7 +97,7 @@ The mock criteria need a model key. Without one, `verify` exits 1.
 ## How it works
 
 1. **Read the criteria** from `--file`, `--issue`, or the issue linked from `--pr` (`src/github.ts`).
-2. **Parse Given/When/Then** into ordered source steps (`src/parse-criteria.ts`). Every required step must run. A later step stays blocked if an earlier one fails. An unsupported instruction is `unmapped`.
+2. **Parse Given/When/Then** into ordered source steps (`src/parse-criteria.ts`, with the adapter in `src/parsers/`). Every required step must run. A later step stays blocked if an earlier one fails. An unsupported instruction is `unmapped`.
 3. **Prove each criterion** (`agent.prove` in `src/agent.ts`). The model names the element and the operation. The agent runs that command through one browser session (`src/browser.ts`). Then cannot click or type. Each criterion starts in a fresh browser context.
 4. **Capture proof** with Playwright (`src/capture.ts`). The run shows the current Given, When, or Then clause in the top-right of the page (`src/overlay.ts`), so it appears in the window, the screenshots, and the video.
 5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`).
@@ -115,7 +115,8 @@ During a run, DevDone draws the clause it is checking in the top-right corner of
 ```
 src/
   cli.ts              command-line entry, arguments and exit codes
-  parse-criteria.ts   Given/When/Then parser
+  parse-criteria.ts   backwards-compatible parse entrypoint
+  parsers/            pluggable requirement parsers (`gwt` adapter)
   github.ts           read an issue / a PR's linked issue via gh
   agent.ts            agent.prove: ask the model for a command, then run it
   model.ts            chat-completions client, retries, and the token budget
