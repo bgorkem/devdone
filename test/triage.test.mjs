@@ -75,6 +75,10 @@ test("parsePolicyJson rejects invalid JSON and invalid fields", () => {
     () => parsePolicyJson(JSON.stringify({ defaultVerdict: "ship-it" }), "bad.json"),
     /defaultVerdict/,
   );
+  assert.throws(
+    () => parsePolicyJson(JSON.stringify({ blockPths: ["secrets/**"] }), "bad.json"),
+    /unknown field "blockPths"/,
+  );
 });
 
 test("loadPolicy uses defaults, auto-loads .devdone/policy.json, and honors extra spec paths", async () => {
@@ -175,6 +179,33 @@ index 6666666..7777777 100644
   assert.deepEqual(spaced?.addedLines, ["new"]);
 });
 
+test("parseUnifiedDiff decodes Git C-quoted UTF-8 paths", () => {
+  const diff = `diff --git "a/\\303\\251.md" "b/\\303\\251.md"
+index 1111111..2222222 100644
+--- "a/\\303\\251.md"
++++ "b/\\303\\251.md"
+@@ -1 +1 @@
+-old
++new
+`;
+  const files = parseUnifiedDiff(diff);
+  assert.equal(files.length, 1);
+  assert.equal(files[0]?.path, "é.md");
+});
+
+test("parseUnifiedDiff keeps top-level a/ and b/ rename paths", () => {
+  const diff = `diff --git a/a/spec.md b/b/spec.md
+similarity index 100%
+rename from a/spec.md
+rename to b/spec.md
+`;
+  const files = parseUnifiedDiff(diff);
+  assert.equal(files.length, 1);
+  assert.equal(files[0]?.kind, "renamed");
+  assert.equal(files[0]?.oldPath, "a/spec.md");
+  assert.equal(files[0]?.path, "b/spec.md");
+});
+
 test("empty diff is auto-approvable with an info finding", () => {
   const result = evaluateDiff([], DEFAULT_POLICY);
   assert.equal(result.verdict, "auto-approvable");
@@ -238,6 +269,13 @@ test("assertion-weakening signals in test diffs name the file and the signal", (
     DEFAULT_POLICY,
   );
   assert.ok(removed.findings.some((finding) => finding.rule === "removed-assertion" && /assert\/expect/.test(finding.reason)));
+
+  const unskipped = evaluateDiff(
+    parseUnifiedDiff(fileDiff("test/app.test.mjs", ["-test.skip('later', () => {})", "+test('later', () => {})"])),
+    DEFAULT_POLICY,
+  );
+  assert.ok(!unskipped.findings.some((finding) => finding.rule === "test-skip"));
+  assert.ok(unskipped.findings.some((finding) => finding.rule === "test-path"));
 });
 
 test("high-risk paths require human review", () => {

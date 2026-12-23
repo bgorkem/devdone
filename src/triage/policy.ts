@@ -99,6 +99,12 @@ export function validatePolicy(data: unknown, source: string): Partial<TriagePol
     throw new PolicyError(`Policy file "${source}" must be a JSON object.`);
   }
   const obj = data as Record<string, unknown>;
+  const allowed = new Set<string>([...PATH_KEYS, "defaultVerdict"]);
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      throw new PolicyError(`Policy file "${source}" has unknown field "${key}".`);
+    }
+  }
   const out: Partial<TriagePolicy> = {};
   for (const key of PATH_KEYS) {
     if (obj[key] === undefined) continue;

@@ -58,22 +58,22 @@ export function parseUnifiedDiff(diff: string): FileDiff[] {
       continue;
     }
     if (rawLine.startsWith("rename from ")) {
-      current.oldPath = stripDiffPrefix(unquoteGitPath(rawLine.slice("rename from ".length)));
+      current.oldPath = unquoteGitPath(rawLine.slice("rename from ".length));
       current.kind = "renamed";
       continue;
     }
     if (rawLine.startsWith("rename to ")) {
-      current.path = stripDiffPrefix(unquoteGitPath(rawLine.slice("rename to ".length)));
+      current.path = unquoteGitPath(rawLine.slice("rename to ".length));
       current.kind = "renamed";
       continue;
     }
     if (rawLine.startsWith("copy from ")) {
-      current.oldPath = stripDiffPrefix(unquoteGitPath(rawLine.slice("copy from ".length)));
+      current.oldPath = unquoteGitPath(rawLine.slice("copy from ".length));
       current.kind = "copied";
       continue;
     }
     if (rawLine.startsWith("copy to ")) {
-      current.path = stripDiffPrefix(unquoteGitPath(rawLine.slice("copy to ".length)));
+      current.path = unquoteGitPath(rawLine.slice("copy to ".length));
       current.kind = "copied";
       continue;
     }
@@ -157,19 +157,15 @@ function tokenizeGitPaths(input: string): string[] {
     if (i >= input.length) break;
     if (input[i] === '"') {
       let j = i + 1;
-      let value = "";
       while (j < input.length) {
-        const c = input[j]!;
-        if (c === "\\") {
-          value += input[j + 1] ?? "";
+        if (input[j] === "\\") {
           j += 2;
           continue;
         }
-        if (c === '"') break;
-        value += c;
+        if (input[j] === '"') break;
         j++;
       }
-      tokens.push(value);
+      tokens.push(unquoteGitPath(input.slice(i, Math.min(j + 1, input.length))));
       i = j + 1;
       continue;
     }
@@ -191,11 +187,51 @@ function parseSidePath(raw: string): string {
 function unquoteGitPath(raw: string): string {
   const value = raw.trim();
   if (!(value.startsWith('"') && value.endsWith('"'))) return value;
-  try {
-    return JSON.parse(value) as string;
-  } catch {
-    return value.slice(1, -1);
+  return decodeGitQuoted(value.slice(1, -1));
+}
+
+/** Decode Git's C-style quoted paths, including octal UTF-8 bytes. */
+function decodeGitQuoted(inner: string): string {
+  const bytes: number[] = [];
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i]!;
+    if (c !== "\\") {
+      bytes.push(...Buffer.from(c, "utf8"));
+      continue;
+    }
+    const next = inner[i + 1];
+    if (next === undefined) {
+      bytes.push(0x5c);
+      break;
+    }
+    if (next >= "0" && next <= "7") {
+      let octal = next;
+      let consumed = 1;
+      while (consumed < 3) {
+        const digit = inner[i + 1 + consumed];
+        if (digit === undefined || digit < "0" || digit > "7") break;
+        octal += digit;
+        consumed++;
+      }
+      bytes.push(Number.parseInt(octal, 8));
+      i += consumed;
+      continue;
+    }
+    const escaped: Record<string, number> = {
+      a: 0x07,
+      b: 0x08,
+      t: 0x09,
+      n: 0x0a,
+      v: 0x0b,
+      f: 0x0c,
+      r: 0x0d,
+      '"': 0x22,
+      "\\": 0x5c,
+    };
+    bytes.push(escaped[next] ?? next.charCodeAt(0));
+    i++;
   }
+  return Buffer.from(bytes).toString("utf8");
 }
 
 function stripDiffPrefix(filePath: string): string {

@@ -124,7 +124,7 @@ function inspectTestTampering(file: FileDiff): TriageFinding[] {
   const filePath = file.path;
   const seen = new Set<string>();
 
-  for (const line of [...file.addedLines, ...file.removedLines]) {
+  for (const line of file.addedLines) {
     for (const signal of SKIP_SIGNALS) {
       if (!signal.test(line) || seen.has(signal.rule)) continue;
       seen.add(signal.rule);
