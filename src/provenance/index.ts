@@ -16,6 +16,7 @@ export {
   writeEvidenceManifest,
 } from "./manifest.js";
 export type { BuildEvidenceArtifactInput, BuildEvidenceManifestInput } from "./manifest.js";
+export { collectProofArtifacts } from "./collect.js";
 export {
   BundleUsageError,
   formatEvidenceSummary,

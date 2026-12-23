@@ -44,6 +44,7 @@ export interface VerifyEvidenceBundleOptions {
   manifestFile?: string;
   expectedCommit?: string;
   expectedSpecPath?: string;
+  expectedDigest?: string;
 }
 
 export interface VerifyEvidenceBundleResult {
@@ -51,6 +52,7 @@ export interface VerifyEvidenceBundleResult {
   manifest?: EvidenceManifest;
   errors: string[];
   checkedArtifacts: number;
+  digestCheck?: { expected: string; actual?: string; matched: boolean };
 }
 
 export class BundleUsageError extends Error {
@@ -144,11 +146,17 @@ export async function verifyEvidenceBundle(
     await checkExpectedSpec(validated, opts.expectedSpecPath, errors);
   }
 
+  let digestCheck: VerifyEvidenceBundleResult["digestCheck"];
+  if (opts.expectedDigest !== undefined) {
+    digestCheck = checkExpectedDigest(validated, opts.expectedDigest, errors);
+  }
+
   return {
     ok: errors.length === 0,
     manifest: validated,
     errors,
     checkedArtifacts,
+    ...(digestCheck ? { digestCheck } : {}),
   };
 }
 
@@ -167,6 +175,13 @@ export function formatEvidenceSummary(result: VerifyEvidenceBundleResult, dir: s
     lines.push(`Verdict: ${result.manifest.verdict.overall}`);
     lines.push(
       `Independent model: ${result.manifest.contextIsolation.independentModel ? "yes" : "no"}`,
+    );
+  }
+  if (result.digestCheck) {
+    lines.push(
+      result.digestCheck.matched
+        ? `Digest: matched ${result.digestCheck.expected}`
+        : `Digest: mismatch (expected ${result.digestCheck.expected})`,
     );
   }
   lines.push(`Artifacts checked: ${result.checkedArtifacts}`);
@@ -388,6 +403,24 @@ function checkExpectedCommit(
   if (!matches) {
     errors.push(`Commit mismatch: manifest ${actual}, expected ${expectedCommit}.`);
   }
+}
+
+function checkExpectedDigest(
+  manifest: EvidenceManifest,
+  expectedDigest: string,
+  errors: string[],
+): { expected: string; actual?: string; matched: boolean } {
+  const expected = expectedDigest.trim();
+  const actual = manifest.manifestSha256;
+  if (!expected || !isSha256Hex(expected.toLowerCase())) {
+    errors.push(`--digest must be a 64-character hex SHA-256 string, got "${expectedDigest}".`);
+    return { expected, actual, matched: false };
+  }
+  const matched = actual.toLowerCase() === expected.toLowerCase();
+  if (!matched) {
+    errors.push(`Digest mismatch: manifest ${actual}, expected ${expectedDigest.trim()}.`);
+  }
+  return { expected: expected.toLowerCase(), actual, matched };
 }
 
 async function checkExpectedSpec(

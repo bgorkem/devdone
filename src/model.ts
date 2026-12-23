@@ -157,8 +157,19 @@ export function modelFromEnv(env: NodeJS.ProcessEnv = process.env): ModelClient 
   return createChatModel({
     apiKey,
     baseUrl: env.DEVDONE_MODEL_BASE_URL?.trim() || "https://api.openai.com/v1",
-    model: env.DEVDONE_MODEL?.trim() || "gpt-4o-mini",
+    model: modelNameFromEnv(env),
   });
+}
+
+/** Verifier model name. Default `gpt-4o-mini`. */
+export function modelNameFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+  return env.DEVDONE_MODEL?.trim() || "gpt-4o-mini";
+}
+
+/** Optional builder model from `DEVDONE_BUILDER_MODEL`. Empty values are treated as unset. */
+export function builderModelFromEnv(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const raw = env.DEVDONE_BUILDER_MODEL?.trim();
+  return raw || undefined;
 }
 
 export const DEFAULT_BUDGET_TOKENS = 32000;
