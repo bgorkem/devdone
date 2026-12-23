@@ -225,13 +225,15 @@ function mapGwt(text: string): { clauses: ClausePart[]; lastClause?: "given" | "
 }
 
 function mapRequirement(text: string): ClausePart[] | undefined {
-  return mapMust(text) ?? mapGwt(text)?.clauses ?? mapEars(text);
+  // MUST and EARS first: a WHEN/SHALL or WHEN/MUST line would otherwise be
+  // claimed by the GWT parser as a When-only criterion and lose the Then.
+  return mapMust(text) ?? mapEars(text) ?? mapGwt(text)?.clauses;
 }
 
 function mapEdgeCase(text: string): ClausePart[] | undefined {
-  // EARS first: a WHEN/SHALL line would otherwise be claimed by the GWT parser
-  // as a When-only criterion and lose the Then response.
-  return mapEars(text) ?? mapGwt(text)?.clauses ?? mapMust(text);
+  // EARS and MUST first: a WHEN/SHALL or WHEN/MUST line would otherwise be
+  // claimed by the GWT parser as a When-only criterion and lose the Then.
+  return mapEars(text) ?? mapMust(text) ?? mapGwt(text)?.clauses;
 }
 
 function clausesFromCriterion(criterion: Criterion): ClausePart[] {

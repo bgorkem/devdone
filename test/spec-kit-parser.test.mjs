@@ -120,6 +120,17 @@ FR-002: When the user submits the form, the system MUST save the record
   assert.deepEqual(criteria[1].when, ["the user submits the form"]);
   assert.deepEqual(criteria[1].then, ["save the record"]);
   assert.equal(criteria[2].steps[0].clause, "unsupported");
+
+  const structured = parseSpecKit({
+    text: `### Functional Requirements
+- **FR-010**: WHEN the form is submitted, THE system SHALL save it
+- **FR-011**: WHEN saving fails, the system MUST keep the draft
+`,
+  });
+  assert.deepEqual(structured[0].when, ["the form is submitted"]);
+  assert.deepEqual(structured[0].then, ["save it"]);
+  assert.deepEqual(structured[1].when, ["saving fails"]);
+  assert.deepEqual(structured[1].then, ["keep the draft"]);
 });
 
 test("preserves every edge-case item and maps structured GWT, EARS, or MUST lines", () => {
@@ -129,14 +140,20 @@ test("preserves every edge-case item and maps structured GWT, EARS, or MUST line
 - Given the amount is negative, When Add is clicked, Then an error is shown
 - WHILE the dialog is open, the system shall ignore extra clicks
 - System MUST keep the draft if the upload fails
+- WHEN saving fails, the system MUST keep the draft
+- WHEN the form is submitted, THE system SHALL save it
 `,
   });
-  assert.equal(criteria.length, 4);
-  assert.deepEqual(criteria.map((criterion) => criterion.specId), ["EC-1", "EC-2", "EC-3", "EC-4"]);
+  assert.equal(criteria.length, 6);
+  assert.deepEqual(criteria.map((criterion) => criterion.specId), ["EC-1", "EC-2", "EC-3", "EC-4", "EC-5", "EC-6"]);
   assert.equal(criteria[0].steps[0].clause, "unsupported");
   assert.deepEqual(criteria[1].then, ["an error is shown"]);
   assert.deepEqual(criteria[2].given, ["the dialog is open"]);
   assert.deepEqual(criteria[3].then, ["keep the draft if the upload fails"]);
+  assert.deepEqual(criteria[4].when, ["saving fails"]);
+  assert.deepEqual(criteria[4].then, ["keep the draft"]);
+  assert.deepEqual(criteria[5].when, ["the form is submitted"]);
+  assert.deepEqual(criteria[5].then, ["save it"]);
 });
 
 test("ignores Spec Kit criteria inside fenced code blocks, including longer closing fences", () => {
