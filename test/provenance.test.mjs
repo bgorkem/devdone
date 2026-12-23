@@ -231,6 +231,7 @@ test("devdone verify-bundle prints a human summary and JSON, with exit codes 0, 
   assert.equal(help.code, 0);
   assert.match(help.stdout, /verify-bundle <dir>/);
   assert.match(help.stdout, /--commit <sha>/);
+  assert.match(help.stdout, /--digest <sha>/);
 
   const fixture = await makeBundle({ git: true });
   try {

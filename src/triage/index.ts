@@ -16,6 +16,7 @@ export {
   DEFAULT_TRIAGE_BASE,
   formatTriageSummary,
   gateTriageWithVerification,
+  gateTriageWithIsolation,
   runTriage,
   runTriageForVerify,
 } from "./run.js";

@@ -21,9 +21,10 @@ devdone verify (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr
                [--out <dir>] [--video] [--headed] [--delay <ms>]
                [--repo <owner/name>] [--pr <n>] [--post]
                [--triage] [--base <ref>] [--policy <path>]
+               [--builder-model <model>] [--strict-isolation]
 devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
                [--file <path>] [--repo <owner/name>] [--json]
-devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--json]
+devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--digest <sha>] [--json]
 devdone --help | --version
 ```
 
@@ -48,15 +49,19 @@ After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npx` runs
 | `--policy <path>` | triage, verify | Policy JSON override. Default: `.devdone/policy.json` when that file exists. |
 | `--json` | triage, verify-bundle | Print the triage or bundle-verification result as JSON. |
 | `--commit <sha>` | verify-bundle | Require `git.commitSha` in the manifest to match this full SHA or a prefix of at least 7 hex characters. |
+| `--digest <sha>` | verify-bundle | Require `manifestSha256` to match this 64-character hex digest. Comparison is case-insensitive after trimming. |
+| `--builder-model <model>` | verify | Builder model name recorded in `evidence.json`. When omitted, `DEVDONE_BUILDER_MODEL` is used. |
+| `--strict-isolation` | verify | Exit `3` when the verifier model matches the builder model. Combined with `--triage`, this also prevents `auto-approvable`. |
 | `-h, --help`, `-v, --version` | | Help and version. |
 
-Exit codes: `0` every criterion passed, `parse` succeeded, standalone `triage` is `auto-approvable` / `human-review-required`, or `verify-bundle` finds the bundle intact; `1` usage or runtime error, or `verify-bundle` is missing the directory or manifest; `2` no criteria found; `3` not proven (failed, errored or unmapped), triage verdict is `blocked`, or `verify-bundle` found tampering or a `--commit` / `--spec` mismatch. `verify --triage` also exits `3` when triage is `blocked`, even if every criterion passed.
+Exit codes: `0` every criterion passed, `parse` succeeded, standalone `triage` is `auto-approvable` / `human-review-required`, or `verify-bundle` finds the bundle intact; `1` usage or runtime error, or `verify-bundle` is missing the directory or manifest; `2` no criteria found; `3` not proven (failed, errored or unmapped), triage verdict is `blocked`, `--strict-isolation` found a matching verifier and builder model, or `verify-bundle` found tampering or a `--commit` / `--spec` / `--digest` mismatch. `verify --triage` also exits `3` when triage is `blocked`, even if every criterion passed.
 
 Each `verify` run writes to the output folder:
 - `NN-criterion-N-<verdict>.png`: a screenshot after each criterion
 - `run.webm`: the video, with `--video`
 - `verdict.md`: the PR comment text
 - `verdict.json`: the machine-readable result
+- `evidence.json`: the hashed evidence bundle for that run
 
 ## Using the model
 
@@ -68,8 +73,9 @@ Set these as environment variables in the shell, or as repository secrets and va
 |---|---|
 | `DEVDONE_MODEL_API_KEY` | Required secret for an OpenAI-compatible chat completions API. |
 | `DEVDONE_MODEL_BASE_URL` | API root. Default `https://api.openai.com/v1`. |
-| `DEVDONE_MODEL` | Model name. Default `gpt-4o-mini`. |
+| `DEVDONE_MODEL` | Verifier model name. Default `gpt-4o-mini`. |
 | `DEVDONE_MODEL_BUDGET_TOKENS` | Token budget for the run. Default `32000`. After the budget is spent, remaining clauses stay `unmapped`. |
+| `DEVDONE_BUILDER_MODEL` | Optional builder model name. Used when `verify --builder-model` is omitted. |
 
 ```bash
 export DEVDONE_MODEL_API_KEY=...          # never commit this
@@ -131,14 +137,28 @@ A matching `blockPaths` rule yields `blocked`. Spec, test, or high-risk changes,
 
 ## Evidence bundles
 
-`devdone verify-bundle <dir>` checks an existing proof directory that already contains `evidence.json` and the hashed artifacts. It recomputes `manifestSha256` and each artifact SHA-256, rejects path traversal and symlink escapes, and can require `--commit` or `--spec` to match the recorded provenance. Exit `0` means the bundle is intact, `3` means tampering or a mismatch, and `1` means the directory or manifest is missing.
+Each `devdone verify` run writes `evidence.json` next to `verdict.json` and `verdict.md`. The manifest records git commit metadata when the working directory is a git repo, the `devdone` version, a UTC timestamp, the spec hash and Spec IDs, SHA-256 hashes of every screenshot, video, and `verdict.json`, the isolated-verifier attestation, and `manifestSha256`.
+
+`verdict.md` shows the bundle digest. Hashing that file would make `manifestSha256` depend on itself, so `evidence.json` hashes `verdict.json`, screenshots, and video. `verdict.json` records provenance without `manifestSha256` for the same reason. Tampering with a hashed artifact, or editing `evidence.json` without updating the digest, makes `verify-bundle` exit `3`.
+
+`devdone verify-bundle <dir>` checks an existing proof directory that already contains `evidence.json` and the hashed artifacts. It recomputes `manifestSha256` and each artifact SHA-256, rejects path traversal and symlink escapes, and can require `--commit`, `--spec`, or `--digest` to match the recorded provenance. `--digest` is the out-of-band check: pass the digest you trust, and a rewritten manifest fails even if its self-hash is consistent. Exit `0` means the bundle is intact, `3` means tampering or a mismatch, and `1` means the directory or manifest is missing.
 
 ```bash
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/proof
 node dist/cli.js verify-bundle .devdone/proof
-node dist/cli.js verify-bundle .devdone/proof --commit HEADSHA --spec mock/criteria.md --json
+node dist/cli.js verify-bundle .devdone/proof --commit HEADSHA --spec mock/criteria.md --digest MANIFESTSHA --json
 ```
 
-`devdone verify` does not write `evidence.json` yet.
+## Context isolation
+
+The verifier sees the app URL, the criteria, and the current page. Builder transcripts, notes, and implementation plans stay out of that context. `evidence.json` records `mode: "isolated-verifier"`, the verifier model (`DEVDONE_MODEL`), the optional builder model, and whether those names are independent after normalizing case and provider prefixes.
+
+```bash
+node dist/cli.js verify --file mock/criteria.md --url mock/index.html --builder-model gpt-4o
+DEVDONE_BUILDER_MODEL=gpt-4o node dist/cli.js verify --file mock/criteria.md --url mock/index.html --strict-isolation
+```
+
+`--strict-isolation` treats a matching verifier and builder model as a violation: DevDone records the finding, exits `3`, and, with `--triage`, will not leave the change `auto-approvable`.
 
 What the agent does with the model:
 
@@ -177,7 +197,7 @@ The mock criteria need a model key. Without one, `verify` exits 1.
 4. **Capture proof** with Playwright (`src/capture.ts`). The run shows the current Given, When, or Then clause in the top-right of the page (`src/overlay.ts`), so it appears in the window, the screenshots, and the video.
 5. **Report**: `verdict.md` / `verdict.json` (`src/report.ts`), and a PR comment that is only sent with `--post` (`src/comment.ts`). With `--triage`, the same report includes the diff gate.
 6. **Triage** (`src/triage/`): optional deterministic classification of the pull-request or local git diff.
-7. **Evidence bundle** (`src/provenance/`): hash screenshots, video, and verdict files into `evidence.json`. `devdone verify-bundle` recomputes those hashes. `verify` does not write a bundle yet.
+7. **Evidence bundle** (`src/provenance/`): each `verify` run hashes screenshots, video, and `verdict.json` into `evidence.json`. `devdone verify-bundle` recomputes those hashes and can check `--digest`.
 
 ## Design: three layers
 
@@ -196,7 +216,7 @@ src/
   parsers/            pluggable requirement parsers (`gwt`, `ears`, and `spec-kit` adapters)
   github.ts           read an issue / a PR's linked issue / a PR diff via gh
   triage/             deterministic diff policy, parsing, and evaluation
-  provenance/         evidence-bundle hashes, git provenance, and verify-bundle checks
+  provenance/         evidence-bundle hashes, git provenance, context isolation, and verify-bundle checks
   agent.ts            agent.prove: ask the model for a command, then run it
   model.ts            chat-completions client, retries, and the token budget
   browser.ts          single mutation path; verification is read-only

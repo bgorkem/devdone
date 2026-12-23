@@ -52,7 +52,7 @@ export interface RunResult {
   modelCalls?: number;
   /** Diff-triage result, present when `verify --triage` ran. */
   triage?: TriageResult;
-  /** Compact evidence-bundle summary. Wired into verify in a later change. */
+  /** Compact evidence-bundle summary, present after `verify` writes `evidence.json`. */
   provenance?: ProvenanceSummary;
 }
 
@@ -136,6 +136,10 @@ export interface ProvenanceSummary {
   independentModel: boolean;
   verifierModel?: string;
   builderModel?: string;
+  /** True when `verify --strict-isolation` was requested. */
+  strictIsolation?: boolean;
+  /** True when strict isolation was requested and the models are not independent. */
+  isolationViolation?: boolean;
 }
 
 export function overallVerdict(results: CriterionResult[]): Verdict {

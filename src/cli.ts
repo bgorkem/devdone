@@ -7,6 +7,7 @@ import { defaultRegistry } from "./parsers/index.js";
 import { readIssueBody, linkedIssueForPr } from "./github.js";
 import {
   formatTriageSummary,
+  gateTriageWithIsolation,
   gateTriageWithVerification,
   runTriage,
   runTriageForVerify,
@@ -14,17 +15,29 @@ import {
   DiffError,
 } from "./triage/index.js";
 import { agent } from "./agent.js";
-import { budgetFromEnv, modelFromEnv, Budget } from "./model.js";
+import { budgetFromEnv, builderModelFromEnv, modelFromEnv, modelNameFromEnv, Budget } from "./model.js";
 import { startProofSession } from "./capture.js";
 import { hideOverlay } from "./overlay.js";
 import { formatComment } from "./report.js";
 import { commentOnPr } from "./comment.js";
 import {
+  areModelsIndependent,
+  buildEvidenceManifest,
   BundleUsageError,
+  collectProofArtifacts,
   formatEvidenceSummary,
+  isSha256Hex,
   verifyEvidenceBundle,
+  writeEvidenceManifest,
 } from "./provenance/index.js";
-import type { Criterion, CriterionResult, RunResult, TriageResult } from "./types.js";
+import type {
+  Criterion,
+  CriterionResult,
+  ProvenanceSummary,
+  RunResult,
+  SpecProvenance,
+  TriageResult,
+} from "./types.js";
 import { overallVerdict } from "./types.js";
 
 const VERSION = "0.1.0";
@@ -39,18 +52,20 @@ Usage:
                  [--out <dir>] [--video] [--headed] [--delay <ms>]
                  [--repo <owner/name>] [--pr <n>] [--post]
                  [--triage] [--base <ref>] [--policy <path>]
+                 [--builder-model <model>] [--strict-isolation]
   devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
                  [--repo <owner/name>] [--json]
-  devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--json]
+  devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--digest <sha>] [--json]
   devdone --help | --version
 
 Commands:
   parse     Parse a criteria source and print each contract, including specId
             and sourceFormat. Does not open a browser or call the model.
   verify    Open the app in Chromium, check each criterion, save a screenshot
-            per criterion (and a video with --video), write verdict.md and
-            verdict.json to the output dir, and print the PR comment.
-            With --triage, also classify the pull-request or local git diff.
+            per criterion (and a video with --video), write verdict.md,
+            verdict.json, and evidence.json to the output dir, and print the
+            PR comment. With --triage, also classify the pull-request or local
+            git diff.
   triage    Classify a pull-request or local git diff as auto-approvable,
             human-review-required, or blocked. Does not run verify.
   verify-bundle
@@ -99,11 +114,22 @@ Triage:
       --policy <path>  Policy JSON override. Default: .devdone/policy.json if present.
       --json           Print the TriageResult as JSON.
 
+Context isolation:
+      --builder-model <model>
+                       Builder model name recorded in evidence.json. Falls back
+                       to DEVDONE_BUILDER_MODEL when the flag is omitted.
+      --strict-isolation
+                       Exit 3 when the verifier model matches the builder model
+                       (the same model grading its own work). Combined with
+                       --triage, this also prevents auto-approvable.
+
 Evidence bundle:
       --commit <sha>   On verify-bundle, require git.commitSha to match this
                        full SHA or a prefix of at least 7 hex characters.
       --spec <path>    On verify-bundle, hash this file and require it to match
                        spec.sha256 in the manifest.
+      --digest <sha>   On verify-bundle, require manifestSha256 to match this
+                       64-character hex digest (case-insensitive).
       --json           Print the verify-bundle result as JSON.
 
 Exit codes:
@@ -112,8 +138,8 @@ Exit codes:
   1  usage or runtime error, or verify-bundle is missing the directory or manifest
   2  no criteria found
   3  not proven (a criterion failed, errored, or could not be mapped),
-     triage verdict is blocked, or verify-bundle found tampering or a
-     --commit / --spec mismatch
+     triage verdict is blocked, --strict-isolation found a matching model,
+     or verify-bundle found tampering or a --commit / --spec / --digest mismatch
 `;
 
 class UsageError extends Error {}
@@ -142,6 +168,9 @@ async function main(argv: string[]): Promise<number> {
         policy: { type: "string" },
         json: { type: "boolean", default: false },
         commit: { type: "string" },
+        digest: { type: "string" },
+        "builder-model": { type: "string" },
+        "strict-isolation": { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
         version: { type: "boolean", short: "v", default: false },
       },
@@ -166,6 +195,7 @@ async function main(argv: string[]): Promise<number> {
       extra: positionals[2],
       commit: values.commit,
       specPath: values.spec,
+      digest: values.digest,
       json: values.json === true,
     });
   }
@@ -216,6 +246,9 @@ async function main(argv: string[]): Promise<number> {
     if (!values.url) throw new UsageError("verify needs --url <app> (a URL, or a path to a local .html file).");
     if (values.post && pr === undefined) throw new UsageError("--post needs --pr <n>.");
     if (values.triage) validateVerifyTriageFlags(values.base, values.policy);
+    if (values["builder-model"] !== undefined && !values["builder-model"].trim()) {
+      throw new UsageError("--builder-model needs a model name.");
+    }
   }
 
   const { text, source, filePath } = await loadCriteriaText();
@@ -287,6 +320,13 @@ async function main(argv: string[]): Promise<number> {
   const overall = overallVerdict(results);
   if (triage) triage = gateTriageWithVerification(triage, overall);
 
+  const verifierModel = modelNameFromEnv();
+  const builderModel = values["builder-model"]?.trim() || builderModelFromEnv();
+  const independentModel = areModelsIndependent(verifierModel, builderModel);
+  const strictIsolation = values["strict-isolation"] === true;
+  const isolationViolation = strictIsolation && !independentModel;
+  if (triage) triage = gateTriageWithIsolation(triage, independentModel, strictIsolation);
+
   const run: RunResult = {
     url,
     issue,
@@ -298,18 +338,77 @@ async function main(argv: string[]): Promise<number> {
     finishedAt: new Date().toISOString(),
     ...(triage ? { triage } : {}),
   };
-  const body = formatComment(run);
+
   await mkdir(outDir, { recursive: true });
+  const specIds = criteria.map((criterion) => criterion.specId).filter((id): id is string => Boolean(id));
+  const specFormat = format === "auto" ? criteria[0]?.sourceFormat : format;
+  const evidenceInput = {
+    outDir,
+    specText: text,
+    spec: {
+      source: specSourceKind({
+        specFlag: values.spec,
+        fileFlag: values.file,
+        format: specFormat,
+      }),
+      specIds,
+      ...(filePath ? { file: repoRelativePath(filePath) ?? filePath } : {}),
+      ...(specFormat ? { format: specFormat } : {}),
+    },
+    contextIsolation: {
+      verifierModel,
+      ...(builderModel ? { builderModel } : {}),
+      inputsExposed: ["url", "criteria", "page"],
+      excluded: ["builder-transcript", "builder-notes", "implementation-plan"],
+    },
+    verdict: {
+      overall,
+      criteriaCount: results.length,
+      passedCount: results.filter((result) => result.verdict === "pass").length,
+      ...(triage ? { triage: triage.verdict } : {}),
+    },
+  };
+
+  // Hash the final verdict.json. It omits manifestSha256 so the digest is not
+  // circular. verdict.md displays that digest, so it is written last and is
+  // not listed as a hashed artifact.
+  await writeVerdictJson(outDir, { verdict: overall, proven: overall === "pass", source, run });
+  const preliminary = await buildEvidenceManifest({
+    ...evidenceInput,
+    artifacts: await collectProofArtifacts(outDir, results),
+  });
+  run.provenance = withIsolationFlags(preliminary.summary, strictIsolation, isolationViolation);
+  await writeVerdictJson(outDir, {
+    verdict: overall,
+    proven: overall === "pass",
+    source,
+    run,
+    omitManifestDigest: true,
+  });
+  const rebuilt = await buildEvidenceManifest({
+    ...evidenceInput,
+    artifacts: await collectProofArtifacts(outDir, results),
+    generatedAt: preliminary.manifest.generatedAt,
+  });
+  run.provenance = withIsolationFlags(rebuilt.summary, strictIsolation, isolationViolation);
+  await writeEvidenceManifest(outDir, rebuilt.manifest);
+
+  const body = formatComment(run);
   await writeFile(path.join(outDir, "verdict.md"), body + "\n");
-  await writeFile(
-    path.join(outDir, "verdict.json"),
-    JSON.stringify({ verdict: overall, proven: overall === "pass", source, ...run }, null, 2) + "\n",
-  );
+
   const passed = results.filter((r) => r.verdict === "pass").length;
   console.log(`\n${overall === "pass" ? "DevDone proven" : "DevDone not proven"}: ${passed}/${results.length} criteria passed (${overall}).`);
   console.log(`Model calls: ${modelCalls}`);
   if (triage) console.log(`Triage: ${triage.verdict}`);
-  console.log(`Proof: ${path.relative(process.cwd(), outDir) || "."}/ (verdict.md, verdict.json, screenshots${video ? ", video" : ""})`);
+  if (isolationViolation) {
+    console.log(
+      `Isolation: verifier model "${verifierModel}" matches builder model "${builderModel}"; --strict-isolation prevents auto-approval.`,
+    );
+  }
+  console.log(
+    `Proof: ${path.relative(process.cwd(), outDir) || "."}/ (verdict.md, verdict.json, evidence.json, screenshots${video ? ", video" : ""})`,
+  );
+  console.log(`Bundle digest: ${rebuilt.summary.manifestSha256}`);
 
   if (pr !== undefined) {
     const outcome = await commentOnPr({ pr, repo: values.repo, body, post: values.post });
@@ -320,8 +419,53 @@ async function main(argv: string[]): Promise<number> {
     );
   }
 
+  if (isolationViolation) return 3;
   if (triage?.verdict === "blocked") return 3;
   return overall === "pass" ? 0 : 3;
+}
+
+function withIsolationFlags(
+  summary: ProvenanceSummary,
+  strictIsolation: boolean,
+  isolationViolation: boolean,
+): ProvenanceSummary {
+  return {
+    ...summary,
+    ...(strictIsolation ? { strictIsolation: true } : {}),
+    ...(isolationViolation ? { isolationViolation: true } : {}),
+  };
+}
+
+async function writeVerdictJson(
+  outDir: string,
+  opts: {
+    verdict: string;
+    proven: boolean;
+    source: string;
+    run: RunResult;
+    omitManifestDigest?: boolean;
+  },
+): Promise<void> {
+  const run = opts.run.provenance && opts.omitManifestDigest
+    ? {
+        ...opts.run,
+        provenance: (({ manifestSha256: _digest, ...rest }) => rest)(opts.run.provenance),
+      }
+    : opts.run;
+  await writeFile(
+    path.join(outDir, "verdict.json"),
+    JSON.stringify({ verdict: opts.verdict, proven: opts.proven, source: opts.source, ...run }, null, 2) + "\n",
+  );
+}
+
+function specSourceKind(opts: {
+  specFlag?: string;
+  fileFlag?: string;
+  format?: string;
+}): SpecProvenance["source"] {
+  if (opts.specFlag && opts.format === "spec-kit") return "spec-kit";
+  if (opts.specFlag || opts.fileFlag) return "file";
+  return "issue";
 }
 
 async function runVerifyBundleCommand(opts: {
@@ -329,6 +473,7 @@ async function runVerifyBundleCommand(opts: {
   extra?: string;
   commit?: string;
   specPath?: string;
+  digest?: string;
   json: boolean;
 }): Promise<number> {
   if (!opts.dir) throw new UsageError("verify-bundle needs a directory: devdone verify-bundle <dir>.");
@@ -342,6 +487,12 @@ async function runVerifyBundleCommand(opts: {
   if (opts.specPath !== undefined && !opts.specPath) {
     throw new UsageError("--spec needs a path.");
   }
+  if (opts.digest !== undefined) {
+    const digest = opts.digest.trim();
+    if (!isSha256Hex(digest.toLowerCase())) {
+      throw new UsageError(`--digest must be a 64-character hex SHA-256 string, got "${opts.digest}".`);
+    }
+  }
   if (opts.specPath) {
     try {
       await access(opts.specPath);
@@ -353,6 +504,7 @@ async function runVerifyBundleCommand(opts: {
     const result = await verifyEvidenceBundle(opts.dir, {
       expectedCommit: opts.commit,
       expectedSpecPath: opts.specPath,
+      expectedDigest: opts.digest,
     });
     if (opts.json) console.log(JSON.stringify(result, null, 2));
     else console.log(formatEvidenceSummary(result, opts.dir));

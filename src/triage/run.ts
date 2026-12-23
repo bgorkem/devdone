@@ -73,6 +73,29 @@ export function gateTriageWithVerification(triage: TriageResult, verificationVer
   };
 }
 
+/**
+ * `--strict-isolation` cannot leave an auto-approvable triage when the verifier
+ * model matches the builder model. Existing blocked / review verdicts stay.
+ */
+export function gateTriageWithIsolation(
+  triage: TriageResult,
+  independentModel: boolean,
+  strictIsolation: boolean,
+): TriageResult {
+  if (!strictIsolation || independentModel) return triage;
+  const finding = {
+    rule: "strict-isolation",
+    category: "policy" as const,
+    severity: "warn" as const,
+    reason: "Verifier model matches builder model; --strict-isolation prevents auto-approval.",
+  };
+  return {
+    ...triage,
+    verdict: triage.verdict === "auto-approvable" ? "human-review-required" : triage.verdict,
+    findings: [...triage.findings, finding],
+  };
+}
+
 export function formatTriageSummary(result: TriageResult): string {
   const lines = [
     `Triage: ${result.verdict}`,
