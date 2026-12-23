@@ -50,7 +50,27 @@ export interface RunResult {
   finishedAt: string;
   /** Model calls for the whole run. */
   modelCalls?: number;
+  /** Optional diff-triage result. Filled by a later verify integration. */
+  triage?: TriageResult;
 }
+
+export type TriageVerdict = "auto-approvable" | "human-review-required" | "blocked";
+
+export type TriageFinding = {
+  rule: string;
+  category: "spec-tampering" | "test-tampering" | "high-risk-path" | "low-risk-only" | "policy";
+  severity: "info" | "warn" | "block";
+  file?: string;
+  reason: string;
+};
+
+export type TriageResult = {
+  verdict: TriageVerdict;
+  findings: TriageFinding[];
+  changedFiles: string[];
+  specFilesModified: string[];
+  testFilesModified: string[];
+};
 
 export function overallVerdict(results: CriterionResult[]): Verdict {
   if (results.length === 0) return "error";

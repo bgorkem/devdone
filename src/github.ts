@@ -14,6 +14,17 @@ export async function readIssueBody(issue: number, repo?: string): Promise<strin
   return stdout;
 }
 
+/**
+ * Read a GitHub pull-request diff with the `gh` CLI (`gh pr diff`).
+ * `repo` is "owner/name"; when omitted, gh uses the repo of the current directory.
+ */
+export async function readPrDiff(pr: number, repo?: string): Promise<string> {
+  const args = ["pr", "diff", String(pr)];
+  if (repo) args.push("--repo", repo);
+  const { stdout } = await run("gh", args, { maxBuffer: 20 * 1024 * 1024 });
+  return stdout;
+}
+
 /** Find the issue a PR closes, from the PR body ("Closes #3") — best effort. */
 export async function linkedIssueForPr(pr: number, repo?: string): Promise<number | undefined> {
   const args = ["pr", "view", String(pr), "--json", "body,closingIssuesReferences"];
