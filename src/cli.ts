@@ -21,6 +21,16 @@ import { hideOverlay } from "./overlay.js";
 import { formatComment } from "./report.js";
 import { commentOnPr } from "./comment.js";
 import {
+  appendGitHubStepSummary,
+  buildSensorFeedback,
+  buildVerifyJsonSummary,
+  durationMsBetween,
+  formatGateSummary,
+  isolationStatusLabel,
+  ModeUsageError,
+  parseVerifyMode,
+} from "./mode.js";
+import {
   areModelsIndependent,
   buildEvidenceManifest,
   BundleUsageError,
@@ -37,6 +47,7 @@ import type {
   RunResult,
   SpecProvenance,
   TriageResult,
+  VerifyMode,
 } from "./types.js";
 import { overallVerdict } from "./types.js";
 
@@ -53,6 +64,7 @@ Usage:
                  [--repo <owner/name>] [--pr <n>] [--post]
                  [--triage] [--base <ref>] [--policy <path>]
                  [--builder-model <model>] [--strict-isolation]
+                 [--mode <sensor|gate>] [--fail-fast] [--json]
   devdone triage (--pr <n> | --base <ref>) [--policy <path>] [--spec <path>]
                  [--repo <owner/name>] [--json]
   devdone verify-bundle <dir> [--commit <sha>] [--spec <path>] [--digest <sha>] [--json]
@@ -65,7 +77,9 @@ Commands:
             per criterion (and a video with --video), write verdict.md,
             verdict.json, and evidence.json to the output dir, and print the
             PR comment. With --triage, also classify the pull-request or local
-            git diff.
+            git diff. --mode sensor writes sensor-feedback.json for repair
+            loops and rejects --post. --mode gate enables triage, strict
+            isolation when a builder model is set, and GITHUB_STEP_SUMMARY.
   triage    Classify a pull-request or local git diff as auto-approvable,
             human-review-required, or blocked. Does not run verify.
   verify-bundle
@@ -112,7 +126,8 @@ Triage:
                        On verify --triage, used when --pr is absent or when
                        --base is set explicitly. Default: main.
       --policy <path>  Policy JSON override. Default: .devdone/policy.json if present.
-      --json           Print the TriageResult as JSON.
+      --json           Print the TriageResult as JSON. On verify, print the
+                       verification summary as JSON.
 
 Context isolation:
       --builder-model <model>
@@ -122,6 +137,21 @@ Context isolation:
                        Exit 3 when the verifier model matches the builder model
                        (the same model grading its own work). Combined with
                        --triage, this also prevents auto-approvable.
+
+Verify modes:
+      --mode <sensor|gate>
+                       sensor: Loop 4 local/agent repair. Writes
+                       sensor-feedback.json and rejects --post.
+                       gate: Loop 5 CI. Enables --triage, turns on
+                       --strict-isolation when a builder model is set, and
+                       appends a DevDone Gate Summary to GITHUB_STEP_SUMMARY
+                       when that path is set.
+      --fail-fast      Stop after the first criterion whose verdict is not
+                       pass. Records stoppedEarly and skippedCount. Exit 3.
+      --json           Print a JSON summary on stdout. Progress stays on
+                       stderr. With --mode sensor, the object matches
+                       sensor-feedback.json and also includes triage and
+                       provenance.
 
 Evidence bundle:
       --commit <sha>   On verify-bundle, require git.commitSha to match this
@@ -171,6 +201,8 @@ async function main(argv: string[]): Promise<number> {
         digest: { type: "string" },
         "builder-model": { type: "string" },
         "strict-isolation": { type: "boolean", default: false },
+        mode: { type: "string" },
+        "fail-fast": { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
         version: { type: "boolean", short: "v", default: false },
       },
@@ -188,6 +220,10 @@ async function main(argv: string[]): Promise<number> {
   if (values.help || !command) {
     console.log(HELP);
     return values.help ? 0 : 1;
+  }
+  if (command !== "verify") {
+    if (values.mode !== undefined) throw new UsageError("--mode is only valid with verify.");
+    if (values["fail-fast"]) throw new UsageError("--fail-fast is only valid with verify.");
   }
   if (command === "verify-bundle") {
     return runVerifyBundleCommand({
@@ -242,10 +278,20 @@ async function main(argv: string[]): Promise<number> {
     return { text: await readIssueBody(issue, values.repo), source: `issue #${issue}` };
   }
 
+  let verifyMode: VerifyMode | undefined;
   if (command === "verify") {
     if (!values.url) throw new UsageError("verify needs --url <app> (a URL, or a path to a local .html file).");
+    try {
+      verifyMode = parseVerifyMode(values.mode);
+    } catch (err) {
+      if (err instanceof ModeUsageError) throw new UsageError(err.message);
+      throw err;
+    }
+    if (verifyMode === "sensor" && values.post) {
+      throw new UsageError("--mode sensor cannot be combined with --post.");
+    }
     if (values.post && pr === undefined) throw new UsageError("--post needs --pr <n>.");
-    if (values.triage) validateVerifyTriageFlags(values.base, values.policy);
+    if (values.triage || verifyMode === "gate") validateVerifyTriageFlags(values.base, values.policy);
     if (values["builder-model"] !== undefined && !values["builder-model"].trim()) {
       throw new UsageError("--builder-model needs a model name.");
     }
@@ -266,10 +312,13 @@ async function main(argv: string[]): Promise<number> {
   const url = toAppUrl(values.url!);
   const delayMs = delayOpt(values.delay);
   const outDir = path.resolve(values.out!);
+  const jsonOut = values.json === true;
+  const failFast = values["fail-fast"] === true;
   const model = modelFromEnv();
   if (!model) throw new UsageError("verify needs DEVDONE_MODEL_API_KEY.");
+  const enableTriage = values.triage === true || verifyMode === "gate";
   let triage: TriageResult | undefined;
-  if (values.triage) {
+  if (enableTriage) {
     try {
       triage = await runTriageForVerify({
         pr,
@@ -293,6 +342,7 @@ async function main(argv: string[]): Promise<number> {
   const results: CriterionResult[] = [];
   let video: string | undefined;
   let modelCalls = 0;
+  let stoppedEarly = false;
   try {
     for (const c of criteria) {
       const opened = await session.openPage();
@@ -312,21 +362,28 @@ async function main(argv: string[]): Promise<number> {
       await hideOverlay(opened.page);
       const closed = await opened.close();
       if (closed.video && !video) video = path.relative(process.cwd(), closed.video);
+      if (failFast && result.verdict !== "pass") {
+        stoppedEarly = results.length < criteria.length;
+        break;
+      }
     }
   } finally {
     await session.close();
   }
 
+  const skippedCount = criteria.length - results.length;
   const overall = overallVerdict(results);
   if (triage) triage = gateTriageWithVerification(triage, overall);
 
   const verifierModel = modelNameFromEnv();
   const builderModel = values["builder-model"]?.trim() || builderModelFromEnv();
   const independentModel = areModelsIndependent(verifierModel, builderModel);
-  const strictIsolation = values["strict-isolation"] === true;
+  const strictIsolation =
+    values["strict-isolation"] === true || (verifyMode === "gate" && Boolean(builderModel));
   const isolationViolation = strictIsolation && !independentModel;
   if (triage) triage = gateTriageWithIsolation(triage, independentModel, strictIsolation);
 
+  const finishedAt = new Date().toISOString();
   const run: RunResult = {
     url,
     issue,
@@ -335,8 +392,10 @@ async function main(argv: string[]): Promise<number> {
     video,
     modelCalls,
     startedAt,
-    finishedAt: new Date().toISOString(),
+    finishedAt,
     ...(triage ? { triage } : {}),
+    ...(verifyMode ? { mode: verifyMode } : {}),
+    ...(failFast ? { stoppedEarly, skippedCount } : {}),
   };
 
   await mkdir(outDir, { recursive: true });
@@ -397,26 +456,88 @@ async function main(argv: string[]): Promise<number> {
   await writeFile(path.join(outDir, "verdict.md"), body + "\n");
 
   const passed = results.filter((r) => r.verdict === "pass").length;
-  console.log(`\n${overall === "pass" ? "DevDone proven" : "DevDone not proven"}: ${passed}/${results.length} criteria passed (${overall}).`);
-  console.log(`Model calls: ${modelCalls}`);
-  if (triage) console.log(`Triage: ${triage.verdict}`);
-  if (isolationViolation) {
-    console.log(
-      `Isolation: verifier model "${verifierModel}" matches builder model "${builderModel}"; --strict-isolation prevents auto-approval.`,
+  const counts = {
+    passedCount: passed,
+    criteriaCount: criteria.length,
+    stoppedEarly,
+    skippedCount,
+  };
+  const durationMs = durationMsBetween(startedAt, finishedAt);
+  const manifestSha256 = rebuilt.summary.manifestSha256;
+
+  if (verifyMode === "sensor") {
+    const feedback = buildSensorFeedback({
+      overall,
+      counts,
+      modelCalls,
+      durationMs,
+      manifestSha256,
+      results,
+    });
+    await writeFile(path.join(outDir, "sensor-feedback.json"), JSON.stringify(feedback, null, 2) + "\n");
+  }
+
+  if (verifyMode === "gate") {
+    await appendGitHubStepSummary(
+      formatGateSummary({
+        overall,
+        passedCount: passed,
+        criteriaCount: criteria.length,
+        triageVerdict: triage?.verdict,
+        manifestSha256,
+        isolationStatus: isolationStatusLabel({
+          builderModel,
+          independentModel,
+          strictIsolation,
+          isolationViolation,
+        }),
+        stoppedEarly,
+        skippedCount,
+      }),
     );
   }
-  console.log(
-    `Proof: ${path.relative(process.cwd(), outDir) || "."}/ (verdict.md, verdict.json, evidence.json, screenshots${video ? ", video" : ""})`,
-  );
-  console.log(`Bundle digest: ${rebuilt.summary.manifestSha256}`);
+
+  if (jsonOut) {
+    const summary = buildVerifyJsonSummary({
+      mode: verifyMode,
+      overall,
+      counts,
+      modelCalls,
+      durationMs,
+      triage,
+      provenance: run.provenance,
+      manifestSha256,
+      results,
+    });
+    console.log(JSON.stringify(summary, null, 2));
+  } else {
+    console.log(`\n${overall === "pass" ? "DevDone proven" : "DevDone not proven"}: ${passed}/${results.length} criteria passed (${overall}).`);
+    console.log(`Model calls: ${modelCalls}`);
+    if (triage) console.log(`Triage: ${triage.verdict}`);
+    if (isolationViolation) {
+      console.log(
+        `Isolation: verifier model "${verifierModel}" matches builder model "${builderModel}"; --strict-isolation prevents auto-approval.`,
+      );
+    }
+    if (stoppedEarly) {
+      console.log(`Stopped early: ${skippedCount} criteri${skippedCount === 1 ? "on" : "a"} skipped.`);
+    }
+    const extra = verifyMode === "sensor" ? ", sensor-feedback.json" : "";
+    console.log(
+      `Proof: ${path.relative(process.cwd(), outDir) || "."}/ (verdict.md, verdict.json, evidence.json${extra}, screenshots${video ? ", video" : ""})`,
+    );
+    console.log(`Bundle digest: ${manifestSha256}`);
+  }
 
   if (pr !== undefined) {
     const outcome = await commentOnPr({ pr, repo: values.repo, body, post: values.post });
-    console.log(
-      outcome.posted
-        ? `Posted comment on PR #${pr}${outcome.url ? `: ${outcome.url}` : ""}`
-        : `[dry run] Nothing was posted to PR #${pr}. Pass --post to comment.\n\n${body}`,
-    );
+    if (!jsonOut) {
+      console.log(
+        outcome.posted
+          ? `Posted comment on PR #${pr}${outcome.url ? `: ${outcome.url}` : ""}`
+          : `[dry run] Nothing was posted to PR #${pr}. Pass --post to comment.\n\n${body}`,
+      );
+    }
   }
 
   if (isolationViolation) return 3;
