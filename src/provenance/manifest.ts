@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -107,11 +107,12 @@ export async function buildEvidenceManifest(
       throw new ProvenanceError(`Duplicate artifact path "${relative}".`);
     }
     seen.add(relative);
-    const absolute = resolveInsideDir(outDir, relative);
     let hashed: { sha256: string; bytes: number };
     try {
-      hashed = await sha256File(absolute);
-    } catch {
+      const safePath = await resolveRegularFileInsideDir(outDir, relative);
+      hashed = await sha256File(safePath);
+    } catch (err) {
+      if (err instanceof ProvenanceError) throw err;
       throw new ProvenanceError(`Could not read artifact "${relative}" in ${outDir}.`);
     }
     artifacts.push({
@@ -228,6 +229,51 @@ export function resolveInsideDir(rootDir: string, relativePosix: string): string
     throw new ProvenanceError(`Path "${relativePosix}" resolves outside ${rootDir}.`);
   }
   return absolute;
+}
+
+/**
+ * Resolve a bundle-relative path to a real file that stays inside `rootDir`.
+ * Rejects symlinks on any path component and real paths that escape the bundle.
+ */
+export async function resolveRegularFileInsideDir(
+  rootDir: string,
+  relativePosix: string,
+): Promise<string> {
+  const root = path.resolve(rootDir);
+  const absolute = resolveInsideDir(root, relativePosix);
+
+  let current = root;
+  for (const part of relativePosix.split("/")) {
+    current = path.join(current, part);
+    let component;
+    try {
+      component = await lstat(current);
+    } catch {
+      throw new ProvenanceError(`Could not read "${relativePosix}".`);
+    }
+    if (component.isSymbolicLink()) {
+      throw new ProvenanceError(`Path "${relativePosix}" is or contains a symlink.`);
+    }
+  }
+
+  const lst = await lstat(absolute);
+  if (!lst.isFile()) {
+    throw new ProvenanceError(`"${relativePosix}" is not a regular file.`);
+  }
+
+  let realFile: string;
+  let realRoot: string;
+  try {
+    realFile = await realpath(absolute);
+    realRoot = await realpath(root);
+  } catch {
+    throw new ProvenanceError(`Could not resolve "${relativePosix}".`);
+  }
+  const escaped = path.relative(realRoot, realFile);
+  if (!escaped || escaped.startsWith("..") || path.isAbsolute(escaped)) {
+    throw new ProvenanceError(`Path "${relativePosix}" resolves outside ${rootDir}.`);
+  }
+  return realFile;
 }
 
 async function readToolVersion(): Promise<string> {

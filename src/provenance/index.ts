@@ -12,6 +12,7 @@ export {
   normalizeBundleRelativePath,
   normalizeModelName,
   ProvenanceError,
+  resolveRegularFileInsideDir,
   writeEvidenceManifest,
 } from "./manifest.js";
 export type { BuildEvidenceArtifactInput, BuildEvidenceManifestInput } from "./manifest.js";

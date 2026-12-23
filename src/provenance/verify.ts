@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type {
   EvidenceManifest,
@@ -9,7 +9,11 @@ import type {
   Verdict,
 } from "../types.js";
 import { computeManifestDigest, isSha256Hex, sha256File } from "./hash.js";
-import { normalizeBundleRelativePath, resolveInsideDir } from "./manifest.js";
+import {
+  normalizeBundleRelativePath,
+  ProvenanceError,
+  resolveRegularFileInsideDir,
+} from "./manifest.js";
 
 const ARTIFACT_KINDS: readonly ProvenanceArtifactKind[] = [
   "screenshot",
@@ -331,37 +335,15 @@ async function checkArtifact(
   artifact: ProvenanceArtifact,
   relative: string,
 ): Promise<string | undefined> {
-  let absolute: string;
-  try {
-    absolute = resolveInsideDir(bundleDir, relative);
-  } catch (err) {
-    return (err as Error).message;
-  }
-
-  let lst;
-  try {
-    lst = await lstat(absolute);
-  } catch {
-    return `Missing artifact "${relative}".`;
-  }
-  if (lst.isSymbolicLink()) {
-    return `Artifact "${relative}" is a symlink; refusing to follow it.`;
-  }
-  if (!lst.isFile()) {
-    return `Artifact "${relative}" is not a regular file.`;
-  }
-
   let realFile: string;
-  let realRoot: string;
   try {
-    realFile = await realpath(absolute);
-    realRoot = await realpath(bundleDir);
-  } catch {
+    realFile = await resolveRegularFileInsideDir(bundleDir, relative);
+  } catch (err) {
+    if (err instanceof ProvenanceError) {
+      if (/Could not read/.test(err.message)) return `Missing artifact "${relative}".`;
+      return err.message;
+    }
     return `Could not resolve artifact "${relative}".`;
-  }
-  const escaped = path.relative(realRoot, realFile);
-  if (!escaped || escaped.startsWith("..") || path.isAbsolute(escaped)) {
-    return `Artifact "${relative}" escapes the bundle directory.`;
   }
 
   let hashed: { sha256: string; bytes: number };

@@ -300,6 +300,69 @@ test("devdone verify-bundle prints a human summary and JSON, with exit codes 0, 
   }
 });
 
+test("buildEvidenceManifest rejects a symlinked artifact and a symlinked parent directory", async () => {
+  const fixture = await makeBundle();
+  try {
+    const outside = path.join(fixture.dir, "outside.png");
+    await writeFile(outside, "outside-bytes");
+    await rm(path.join(fixture.outDir, "shot.png"));
+    await symlink(outside, path.join(fixture.outDir, "shot.png"));
+    await assert.rejects(
+      () =>
+        buildEvidenceManifest({
+          outDir: fixture.outDir,
+          specText: fixture.specText,
+          spec: { source: "file", specIds: [] },
+          artifacts: [{ kind: "screenshot", path: "shot.png" }],
+          contextIsolation: { inputsExposed: [], excluded: [] },
+          verdict: { overall: "pass", criteriaCount: 1, passedCount: 1 },
+        }),
+      /symlink|escape/,
+    );
+
+    await rm(path.join(fixture.outDir, "shot.png"));
+    const outsideDir = path.join(fixture.dir, "outside-shots");
+    await mkdir(outsideDir);
+    await writeFile(path.join(outsideDir, "shot.png"), "outside-bytes");
+    await symlink(outsideDir, path.join(fixture.outDir, "shots"));
+    await assert.rejects(
+      () =>
+        buildEvidenceManifest({
+          outDir: fixture.outDir,
+          specText: fixture.specText,
+          spec: { source: "file", specIds: [] },
+          artifacts: [{ kind: "screenshot", path: "shots/shot.png" }],
+          contextIsolation: { inputsExposed: [], excluded: [] },
+          verdict: { overall: "pass", criteriaCount: 1, passedCount: 1 },
+        }),
+      /symlink|escape/,
+    );
+  } finally {
+    await rm(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test("verifyEvidenceBundle rejects a symlinked parent directory", async () => {
+  const fixture = await makeBundle();
+  try {
+    const outsideDir = path.join(fixture.dir, "outside-shots");
+    await mkdir(outsideDir);
+    await writeFile(path.join(outsideDir, "shot.png"), "png-bytes");
+    await symlink(outsideDir, path.join(fixture.outDir, "shots"));
+    const manifestPath = path.join(fixture.outDir, "evidence.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    manifest.artifacts[0].path = "shots/shot.png";
+    const { manifestSha256: _, ...withoutDigest } = manifest;
+    manifest.manifestSha256 = computeManifestDigest(withoutDigest);
+    await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+    const verified = await verifyEvidenceBundle(fixture.outDir);
+    assert.equal(verified.ok, false);
+    assert.ok(verified.errors.some((error) => /symlink|escape/.test(error)));
+  } finally {
+    await rm(fixture.dir, { recursive: true, force: true });
+  }
+});
+
 test("buildEvidenceManifest rejects path traversal outside outDir", async () => {
   const fixture = await makeBundle();
   try {
