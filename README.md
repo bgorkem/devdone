@@ -214,7 +214,7 @@ npx devdone triage --pr 24 --json
 npx devdone verify-bundle .devdone/proof --commit <sha> --digest <sha>
 ```
 
-Pass the commit SHA and the `manifestSha256` digest you trust. A rewritten manifest fails even if its self-hash is consistent.
+Pass the commit SHA and a `manifestSha256` digest recorded separately from the proof directory, such as the value printed by `verify` or saved from `verify --json`. A rewritten manifest fails even if its self-hash is consistent.
 
 ### Factory health KPIs (`devdone metrics`)
 
@@ -325,7 +325,7 @@ npx devdone metrics .devdone/proof --json
 
 ## CI Pipeline Integration
 
-Copy [`templates/devdone-gate.yml`](templates/devdone-gate.yml) into `.github/workflows/` for a drop-in Loop 5 gate. The workflow checks out this repository at `DEVDONE_REF` (pin a tag or commit SHA), runs on `pull_request`, starts the app, runs `devdone verify --mode gate --pr "$PR_NUMBER" --post --metrics .devdone/metrics.jsonl`, uploads `.devdone/proof`, then re-checks the bundle with `devdone verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "$DIGEST"`. `DIGEST` is `manifestSha256` from `evidence.json` (the same value is on `verify --json`).
+Copy [`templates/devdone-gate.yml`](templates/devdone-gate.yml) into `.github/workflows/` for a drop-in Loop 5 gate. The workflow checks out this repository at `DEVDONE_REF` (pin a tag or commit SHA), runs on `pull_request`, starts the app, runs `devdone verify --mode gate --pr "$PR_NUMBER" --post --metrics .devdone/metrics.jsonl`, uploads `.devdone/proof`, then re-checks the bundle with `devdone verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "$DIGEST"`. Record `DIGEST` from the **Bundle digest** in `GITHUB_STEP_SUMMARY` or from `verify --json` at run time. That recorded value is the independent `--digest` check.
 
 The step-by-step recipe, including the repository secret, optional variables, branch protection, `GITHUB_STEP_SUMMARY`, generic CI, and metrics retention, is in [`docs/CI.md`](docs/CI.md).
 

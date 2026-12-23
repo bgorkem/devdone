@@ -110,18 +110,16 @@ GitHub Actions sets `GITHUB_STEP_SUMMARY` to a writable path. In `--mode gate`, 
 
 ### 6. Verify the uploaded proof bundle
 
-The template uploads `.devdone/proof` and `.devdone/metrics.jsonl` as the `devdone-proof` artifact. After download, re-check the bundle with the commit and digest you trust:
+The template uploads `.devdone/proof` and `.devdone/metrics.jsonl` as the `devdone-proof` artifact. In the same job, the workflow records `manifestSha256` immediately after `verify` and re-checks the proof directory against that captured value. That detects a later edit of the uploaded files.
+
+`--digest` is an independent check only when the expected value was recorded on a separate channel before artifact handling: the **Bundle digest** line in `GITHUB_STEP_SUMMARY`, or `manifestSha256` from the `verify --json` output saved at run time. After download, pass that recorded digest. Reading `manifestSha256` back out of the downloaded `evidence.json` is not independent: a rewritten bundle can update the hashes and write a matching digest into the same file.
 
 ```bash
-DIGEST=$(node --input-type=module -e '
-  import { readFileSync } from "node:fs";
-  const evidence = JSON.parse(readFileSync(".devdone/proof/evidence.json", "utf8"));
-  process.stdout.write(evidence.manifestSha256);
-')
+# DIGEST comes from the job summary or from the verify --json output recorded at run time.
 npx devdone verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "$DIGEST"
 ```
 
-`--digest` is the out-of-band check: pass the digest from `evidence.json` (the same value is on `verify --json`). A rewritten manifest fails even if its self-hash is consistent. `--commit` requires `git.commitSha` to match the full SHA or a prefix of at least 7 hex characters.
+A rewritten manifest fails `--digest` even if its self-hash is consistent. `--commit` requires `git.commitSha` to match the full SHA or a prefix of at least 7 hex characters.
 
 Exit `0` means the bundle is intact. Exit `3` means tampering or a `--commit` / `--spec` / `--digest` mismatch. Exit `1` means the directory or manifest is missing.
 
@@ -150,12 +148,13 @@ npx devdone verify \
   --base origin/main \
   --url http://127.0.0.1:4173 \
   --out .devdone/proof \
-  --metrics .devdone/metrics.jsonl
+  --metrics .devdone/metrics.jsonl \
+  --json > /tmp/devdone-verify.json
 
-# 4. Re-check the proof bundle.
+# 4. Re-check the proof bundle against the digest recorded from verify --json.
 DIGEST=$(node --input-type=module -e '
   import { readFileSync } from "node:fs";
-  process.stdout.write(JSON.parse(readFileSync(".devdone/proof/evidence.json", "utf8")).manifestSha256);
+  process.stdout.write(JSON.parse(readFileSync("/tmp/devdone-verify.json", "utf8")).manifestSha256);
 ')
 npx devdone verify-bundle .devdone/proof --commit "$(git rev-parse HEAD)" --digest "$DIGEST"
 
