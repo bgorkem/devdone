@@ -16,7 +16,7 @@ import {
 } from "./triage/index.js";
 import { agent } from "./agent.js";
 import { budgetFromEnv, builderModelFromEnv, modelFromEnv, modelNameFromEnv, Budget } from "./model.js";
-import { withProofOutput } from "./output.js";
+import { checkAuxiliaryPaths, withProofOutput } from "./output.js";
 import { startProofSession } from "./capture.js";
 import { hideOverlay } from "./overlay.js";
 import { formatComment } from "./report.js";
@@ -367,11 +367,7 @@ async function main(argv: string[]): Promise<number> {
   const outDir = path.resolve(values.out!);
   const metricsPath = metricsFileFrom(values.metrics);
   const summaryPath = verifyMode === "gate" ? process.env.GITHUB_STEP_SUMMARY?.trim() : undefined;
-  for (const file of [metricsPath, summaryPath]) {
-    if (file && (path.resolve(file) === outDir || path.resolve(file).startsWith(outDir + path.sep))) {
-      throw new UsageError("Metrics and GitHub summaries must be outside the --out directory.");
-    }
-  }
+  await checkAuxiliaryPaths(outDir, metricsPath, summaryPath);
   const jsonOut = values.json === true;
   const failFast = values["fail-fast"] === true;
   const model = modelFromEnv();
@@ -547,6 +543,8 @@ async function main(argv: string[]): Promise<number> {
     return { run, body, counts, durationMs, manifestSha256, git: rebuilt.manifest.git, overall, modelCalls };
   });
 
+  // Recheck now that the destination and its files exist on disk.
+  await checkAuxiliaryPaths(outDir, metricsPath, summaryPath);
   const { results, video, finishedAt } = run;
   const { passedCount: passed, stoppedEarly, skippedCount } = counts;
   if (metricsPath) {
@@ -597,6 +595,7 @@ async function main(argv: string[]): Promise<number> {
         stoppedEarly,
         skippedCount,
       }),
+      { GITHUB_STEP_SUMMARY: summaryPath && path.resolve(summaryPath) },
     );
   }
 

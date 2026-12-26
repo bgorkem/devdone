@@ -16,9 +16,13 @@ async function fixture(t) {
 
 // Fail before any provider request, even if an output check regresses.
 function verify(out, ...args) {
+  return verifyWithEnv(out, {}, ...args);
+}
+
+function verifyWithEnv(out, env, ...args) {
   return promisify(execFile)(process.execPath, [
     "dist/cli.js", "verify", "--file", "mock/criteria.md", "--url", "mock/index.html", "--out", out, "--video", ...args,
-  ], { env: { ...process.env, DEVDONE_MODEL_API_KEY: "offline", PLAYWRIGHT_BROWSERS_PATH: path.join(out, "missing") } });
+  ], { env: { ...process.env, ...env, DEVDONE_MODEL_API_KEY: "offline", PLAYWRIGHT_BROWSERS_PATH: path.join(out, "missing") } });
 }
 
 test("verify preserves existing bytes, including the video directory and symlinked children", async t => {
@@ -96,4 +100,23 @@ test("an auxiliary ledger cannot append to a published report", async t => {
   await assert.rejects(verify(out, "--metrics", path.join(out, "verdict.json")),
     e => e.code === 1 && /outside the --out directory/.test(e.stderr));
   assert.deepEqual(await readdir(dir), []);
+});
+
+test("metrics cannot reach a future report through an external directory symlink", async t => {
+  const { dir, out } = await fixture(t);
+  await mkdir(out);
+  const alias = path.join(dir, "alias");
+  await symlink(out, alias, "dir");
+  await assert.rejects(verify(out, "--metrics", path.join(alias, "verdict.json")),
+    e => e.code === 1 && /outside the --out directory/.test(e.stderr));
+  assert.deepEqual(await readdir(out), []);
+});
+
+test("a dangling GitHub summary symlink cannot target a future report", async t => {
+  const { dir, out } = await fixture(t);
+  const summary = path.join(dir, "summary");
+  await symlink(path.join(out, "verdict.json"), summary);
+  await assert.rejects(verifyWithEnv(out, { GITHUB_STEP_SUMMARY: summary }, "--mode", "gate"),
+    e => e.code === 1 && /symlink/i.test(e.stderr));
+  assert.deepEqual(await readdir(dir), ["summary"]);
 });

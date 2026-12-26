@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 async function inspect(file: string) {
@@ -7,6 +7,39 @@ async function inspect(file: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return undefined;
+  }
+}
+
+// Resolve the existing prefix even when the report or its parent is yet to
+// be created. A dangling link could become valid when the bundle is published.
+async function canonicalPath(file: string): Promise<string> {
+  const absolute = path.resolve(file);
+  let prefix = absolute;
+  while (true) {
+    try {
+      return path.join(await realpath(prefix), path.relative(prefix, absolute));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+      if (code === "ENOENT" && (await inspect(prefix))?.isSymbolicLink()) {
+        throw new Error(`Cannot safely resolve dangling symlink: ${prefix}`);
+      }
+      const parent = path.dirname(prefix);
+      if (prefix === parent) throw error;
+      prefix = parent;
+    }
+  }
+}
+
+export async function checkAuxiliaryPaths(out: string, ...files: (string | undefined)[]) {
+  if (!files.some(Boolean)) return;
+  const destination = await canonicalPath(out);
+  for (const file of files) {
+    if (!file) continue;
+    const relative = path.relative(destination, await canonicalPath(file));
+    if (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep)) {
+      throw new Error("Metrics and GitHub summaries must be outside the --out directory.");
+    }
   }
 }
 
