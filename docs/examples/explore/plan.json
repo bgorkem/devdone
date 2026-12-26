@@ -1,0 +1,33 @@
+{
+  "sourceSha256": "667de99f4352ef79af98dc6e9f1c6cdd524e92afa1b2af478310218c6c25737c",
+  "allowed": [{ "op": "click", "name": "Start" }],
+  "draft": {
+    "stages": [
+      {
+        "id": "initial",
+        "requires": [],
+        "reads": [
+          { "id": "ready", "kind": "text", "name": "Session", "expected": "Ready", "requires": [] }
+        ]
+      },
+      {
+        "id": "start",
+        "requires": ["ready"],
+        "action": { "op": "click", "name": "Start" },
+        "reads": [
+          { "id": "running", "kind": "text", "name": "Session", "expected": "Running", "requires": [] }
+        ]
+      }
+    ],
+    "claims": [{ "id": "session-starts", "mandatory": ["running"] }],
+    "citations": [
+      {
+        "claim": "session-starts",
+        "line": 1,
+        "quote": "Selecting Start changes the session status from Ready to Running.",
+        "basis": "explicit"
+      }
+    ],
+    "exclusions": []
+  }
+}

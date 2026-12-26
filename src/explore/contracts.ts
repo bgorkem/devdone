@@ -125,3 +125,23 @@ export function compile(input: Plan) {
   return freeze({ plan, digest: sha256Bytes(canonicalJson(plan)) });
 }
 export type Contract = ReturnType<typeof compile>;
+
+/**
+ * Check the fixture owner's single-use action permissions. Use the same
+ * operation, target and value rules for scripted runs, agents and replay.
+ * @returns A private map keyed by canonical action JSON.
+ * @throws For unknown operations, invalid fields, duplicates or excessive permissions.
+ */
+export function actionPermissions(actions: readonly Action[]) {
+  if (!Array.isArray(actions) || actions.length > 12) throw new Error("Invalid action limits");
+  const remaining = new Map<string, Action>();
+  for (const action of structuredClone(actions)) {
+    const keys = action.op === "click" ? ["op", "name"] : ["op", "name", "value"];
+    if (!exactKeys(action, keys) || !["click", "fill", "select"].includes(action.op)
+        || typeof action.name !== "string" || !action.name.trim()
+        || (action.op !== "click" && typeof action.value !== "string")) throw new Error("Invalid action policy");
+    remaining.set(canonicalJson(action), action);
+  }
+  if (remaining.size !== actions.length) throw new Error("Invalid action limits");
+  return remaining;
+}

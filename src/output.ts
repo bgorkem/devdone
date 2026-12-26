@@ -58,6 +58,14 @@ async function prepareParent(destination: string) {
     throw new Error("Unsafe --out directory. Choose a fresh path below a trusted parent.");
   }
   const parent = path.dirname(destination);
+  await checkDirectoryPath(parent);
+  await mkdir(parent, { recursive: true, mode: 0o700 });
+  return parent;
+}
+
+/** Check existing directory components without creating anything during offline replay. */
+export async function checkDirectoryPath(parent: string) {
+  const root = path.parse(parent).root;
   let current = root;
   for (const part of path.relative(root, parent).split(path.sep)) {
     current = path.join(current, part);
@@ -65,11 +73,9 @@ async function prepareParent(destination: string) {
     if (process.platform === "darwin" && (current === "/var" || current === "/tmp")) continue;
     const entry = await inspect(current);
     if (!entry) break;
-    if (entry.isSymbolicLink()) throw new Error(`Symlink in --out path: ${current}`);
-    if (!entry.isDirectory()) throw new Error(`Not a directory in --out path: ${current}`);
+    if (entry.isSymbolicLink()) throw new Error(`Symlink in directory path: ${current}`);
+    if (!entry.isDirectory()) throw new Error(`Expected a directory at ${current}`);
   }
-  await mkdir(parent, { recursive: true, mode: 0o700 });
-  return parent;
 }
 
 /** Cooperative exclusion only. The parent must be private to trusted writers. */
@@ -100,4 +106,17 @@ export async function withProofOutput<T>(out: string, write: (stage: string) => 
   } finally {
     await unlink(lock);
   }
+}
+
+/**
+ * Allocate a private run directory under a trusted exploration parent.
+ * Validate every ancestor before creating folders. Repeated runs are siblings.
+ */
+export async function allocateExploration(out: string) {
+  const parent = path.resolve(out);
+  if (!out.trim() || parent === path.parse(parent).root || parent === process.cwd()) {
+    throw new Error("Unsafe --out directory. Choose a dedicated exploration parent.");
+  }
+  await prepareParent(path.join(parent, "run"));
+  return mkdtemp(path.join(await realpath(parent), "run-"));
 }

@@ -9,7 +9,7 @@ criteria (GWT / EARS / Spec Kit) ──► parse ──► map to browser steps 
                                                       optional: git / PR diff ──► triage gate
 ```
 
-> Status: the CLI runs each criterion through the agent. The model names the HTML element and the operation. The CLI only reloads, clicks, fills, selects, or checks that element. The model is required. A missing `DEVDONE_MODEL_API_KEY` exits with a usage error.
+> The `verify` command runs each criterion through the agent. The model names the HTML element and the operation. The CLI only reloads, clicks, fills, selects, or checks that element. The model is required. A missing `DEVDONE_MODEL_API_KEY` exits with a usage error.
 
 ## Quick Start
 
@@ -39,6 +39,10 @@ npx devdone verify --file criteria.md --url http://127.0.0.1:4173
 ```
 
 `npm install` then places `devdone` on `node_modules/.bin`. Playwright is a runtime dependency; Chromium still needs `npx playwright install chromium`.
+
+## Advisory exploration
+
+Run a reviewed JSON plan against a trusted, self-contained local HTML fixture with `devdone explore`. Replay the recorded evidence offline with `devdone check-exploration`. These commands need no model credentials. A completed exploration can contain contradicted or unverified claims. See the [runnable example and evidence guide](docs/EXPLORATION.md).
 
 ## CLI
 
