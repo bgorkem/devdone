@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Browser } from "playwright";
 import { canonicalJson, sha256Bytes } from "../provenance/hash.js";
 import { Budget } from "./budget.js";
-import { exactKeys, type Action } from "./contracts.js";
+import { actionPermissions, exactKeys, type Action } from "./contracts.js";
 import { evaluate } from "./evaluate.js";
 import { journal } from "./journal.js";
 import { commitPlan } from "./plan.js";
@@ -26,15 +26,7 @@ interface Trial {
  * the exact action even if dispatch later fails, preventing an uncertain retry.
  */
 function choices(actions: readonly Action[]) {
-  const remaining = new Map<string, Action>();
-  for (const action of structuredClone(actions)) {
-    const keys = action.op === "click" ? ["op", "name"] : ["op", "name", "value"];
-    if (!exactKeys(action, keys) || !["click", "fill", "select"].includes(action.op)
-        || typeof action.name !== "string" || !action.name.trim()
-        || (action.op !== "click" && typeof action.value !== "string")) throw new Error("Invalid action policy");
-    remaining.set(canonicalJson(action), action);
-  }
-  if (remaining.size !== actions.length || remaining.size > 12) throw new Error("Invalid action limits");
+  const remaining = actionPermissions(actions);
   return {
     candidates: () => Array.from(remaining.values(), action => ({ id: randomUUID(), action })),
     consume(action: Action) {

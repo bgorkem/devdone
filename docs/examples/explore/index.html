@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Session control</title>
+<main data-ready="true">
+  <output aria-label="Session">Ready</output>
+  <button>Start</button>
+</main>
+<script>
+  document.querySelector("button").onclick = () => {
+    document.querySelector("output").textContent = "Running";
+  };
+</script>

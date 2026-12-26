@@ -68,6 +68,10 @@ const VERSION = "0.1.0";
 const HELP = `devdone ${VERSION} — prove a PR meets its acceptance criteria
 
 Usage:
+  devdone explore (--file <path> | --spec <file-or-dir>) --plan <reviewed.json>
+                  --url <loopback-url> [--out <parent>] [--json]
+  devdone check-exploration <run-dir> [--file <path> | --spec <file-or-dir>]
+                  [--commit <sha>] [--digest <sha256>] [--json]
   devdone parse  (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr <n>)
                  [--format <auto|gwt|ears|spec-kit>] [--repo <owner/name>]
   devdone verify (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr <n>) --url <app>
@@ -86,6 +90,10 @@ Usage:
   devdone --help | --version
 
 Commands:
+  explore   Run a reviewed plan on trusted self-contained synthetic HTML.
+            Advisory only. Creates a private run under .devdone/exploration.
+  check-exploration
+            Recompute advisory findings offline. Use --digest for external trust.
   parse     Parse a criteria source and print each contract, including specId
             and sourceFormat. Does not open a browser or call the model.
   verify    Open the app in Chromium, check each criterion, save a screenshot
@@ -192,6 +200,11 @@ Factory metrics:
                        GitHub Actions gate that records --metrics and then
                        runs verify-bundle with --commit and --digest.
 
+Advisory exit codes:
+  explore exits 0 for completed reports including contradictions, 1 on errors,
+  and 2 for empty input. check-exploration exits 0 for consistent replay,
+  1 on usage or missing inputs, and 3 for invalid evidence or mismatched pins.
+
 Exit codes:
   0  every criterion passed ("DevDone proven"), parse succeeded, triage is
      auto-approvable / human-review-required, the evidence bundle is intact,
@@ -207,6 +220,14 @@ Exit codes:
 class UsageError extends Error {}
 
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === "explore" || argv[0] === "check-exploration") {
+    if (argv.includes("--help") || argv.includes("-h")) {
+      console.log(HELP);
+      return 0;
+    }
+    const { explorationCommand } = await import("./explore/cli.js");
+    return explorationCommand(argv[0], argv.slice(1));
+  }
   let parsed;
   try {
     parsed = parseArgs({
