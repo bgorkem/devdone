@@ -1,10 +1,15 @@
 import { canonicalJson, sha256Bytes } from "../provenance/hash.js";
 
+/** One permitted browser operation, including the exact accessible name and any input value. */
 export type Action =
   | { op: "click"; name: string }
   | { op: "fill"; name: string; value: string }
   | { op: "select"; name: string; value: string };
 
+/**
+ * A measurement and its expected result. The browser records the actual value.
+ * The evaluator compares it only after the required earlier facts are supported.
+ */
 export type Read = { id: string; requires: string[] } & (
   | { kind: "value" | "selectedLabel" | "text"; name: string; expected: string }
   | { kind: "pressed"; name: string; expected: boolean }
@@ -12,6 +17,7 @@ export type Read = { id: string; requires: string[] } & (
   | { kind: "rowContains" | "rowAbsent"; expected: string[] }
 );
 
+/** One checkpoint. The first captures the starting state. Each later one performs an action before reading. */
 export interface Stage {
   id: string;
   requires: string[];
@@ -19,16 +25,19 @@ export interface Stage {
   reads: Read[];
 }
 
+/** Ordered checkpoints and the mandatory facts needed to support each claim. */
 export interface Plan {
   source: string;
   stages: Stage[];
   claims: { id: string; mandatory: string[] }[];
 }
 
+/** A measured value. Null marks an unavailable reading, distinct from false, zero or an empty table. */
 export type Actual = string | boolean | number | string[][] | null;
 export type Disposition = "supported" | "contradicted" | "unverified" | "error";
 export type Proposal = { stage: string; op: Action["op"] } | { op: "finish" };
 
+/** Check the exact set of own enumerable string keys on a JSON object. Callers validate each field's value separately. */
 export function exactKeys(value: unknown, keys: string[]): boolean {
   return !!value && typeof value === "object" && !Array.isArray(value)
     && Object.keys(value).length === keys.length && keys.every(k => Object.hasOwn(value, k));
@@ -50,8 +59,19 @@ function freeze<T>(value: T): T {
   return value;
 }
 
-// A linear journey is sufficient for scripted trials. Backward-only references
-// give each fact an unambiguous checkpoint and rule out dependency cycles.
+/**
+ * Validate a linear journey and freeze a private copy for execution and replay.
+ *
+ * Each dependency must refer to a fact defined earlier. For example, a reset
+ * action can require evidence that filtering worked. A later observation cannot
+ * retroactively supply that prerequisite.
+ *
+ * @param input Ordered stages and claims. The caller supplies the source identifier.
+ * @returns The immutable plan and a digest of its canonical JSON. For provider
+ *   drafts, commitPlan also checks permissions and binds citations to the digest.
+ * @throws For malformed checks, duplicate IDs, forward references, unsupported
+ *   actions, empty claims or plans exceeding the size limits.
+ */
 export function compile(input: Plan) {
   const plan = structuredClone(input);
   check(exactKeys(plan, ["source", "stages", "claims"]) && label(plan.source));

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { access, readFile, stat, writeFile } from "node:fs/promises";
+import { access, writeFile } from "node:fs/promises";
+import { readLocalSource, SourceError } from "./source.js";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -311,12 +312,15 @@ async function main(argv: string[]): Promise<number> {
   if (values.spec && values.issue) throw new UsageError("Use either --spec or --issue, not both.");
 
   async function loadCriteriaText(): Promise<{ text: string; source: string; filePath?: string }> {
-    if (values.spec) {
-      const filePath = await resolveSpecPath(values.spec);
-      return { text: await readFile(filePath, "utf8"), source: filePath, filePath };
-    }
-    if (values.file) {
-      return { text: await readFile(values.file, "utf8"), source: values.file, filePath: values.file };
+    const local = values.spec || values.file;
+    if (local) {
+      try {
+        const { filePath, bytes } = await readLocalSource(local, Boolean(values.spec));
+        return { text: bytes.toString("utf8"), source: filePath, filePath };
+      } catch (error) {
+        if (error instanceof SourceError) throw new UsageError(error.message);
+        throw error;
+      }
     }
     if (issue === undefined && pr !== undefined) {
       issue = await linkedIssueForPr(pr, values.repo);
@@ -833,24 +837,6 @@ function parseWithFormat(text: string, format: string, filePath?: string): Crite
   } catch (err) {
     throw new UsageError((err as Error).message);
   }
-}
-
-async function resolveSpecPath(spec: string): Promise<string> {
-  let info;
-  try {
-    info = await stat(spec);
-  } catch {
-    throw new UsageError(`Could not read --spec path "${spec}".`);
-  }
-  if (!info.isDirectory()) return spec;
-  const specFile = path.join(spec, "spec.md");
-  try {
-    const specInfo = await stat(specFile);
-    if (!specInfo.isFile()) throw new Error("not a file");
-  } catch {
-    throw new UsageError(`No spec.md found in Spec Kit directory "${spec}".`);
-  }
-  return specFile;
 }
 
 function printParsedCriteria(criteria: Criterion[], source: string, format: string) {
