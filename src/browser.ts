@@ -13,6 +13,11 @@ type Command =
 
 type Probe = { target: ElementTarget; expect: Expectation; expected?: string | number };
 
+type Intent = "check" | "click" | "fill" | "select";
+
+const FILL_ROLES = ["textbox", "searchbox", "combobox", "spinbutton"] as const;
+const CLICK_ROLES = ["button", "link", "tab", "menuitem", "checkbox", "radio", "switch"] as const;
+
 /** The only page operations. Every target comes from the model. */
 export function browserSession(page: Page) {
   return {
@@ -22,7 +27,7 @@ export function browserSession(page: Page) {
     snapshot: () => pageSnapshot(page),
     async perform(action: Command) {
       if (action.kind === "reload") return reload(page);
-      const target = await one(page, action.target);
+      const target = await one(page, action.target, action.kind);
       if (action.kind === "click") return target.click();
       if (action.kind === "select") {
         await target.selectOption({ label: action.value ?? "" });
@@ -32,7 +37,7 @@ export function browserSession(page: Page) {
       if (await target.inputValue() !== (action.value ?? "")) throw new AssertionFailed("field did not retain its value");
     },
     async verify(probe: Probe) {
-      const matches = await visible(page, probe.target);
+      const matches = await visible(page, probe.target, "check");
       if (matches.length > 1) throw new DiscoveryGap("ambiguous element");
       if (probe.expect === "hidden") {
         if (matches.length) throw new AssertionFailed("named element is visible");
@@ -83,19 +88,80 @@ function named(page: Page, target: ElementTarget): Locator {
   return target.name ? page.getByRole(role, { name: target.name, exact: true }) : page.getByRole(role);
 }
 
-async function visible(page: Page, target: ElementTarget): Promise<Locator[]> {
-  const found: Locator[] = [];
-  for (const item of await named(page, target).all()) {
-    if (await item.evaluate((el, id) => Boolean(el.closest(`#${id}`)), OVERLAY_ID).catch(() => false)) continue;
-    if (await item.isVisible().catch(() => false)) found.push(item);
+/**
+ * Exact role and name first. If that finds nothing, accept one unique visible
+ * near match: the same name on a related control in the same role family, the
+ * same text, or a containing accessible name. Two matches stay ambiguous.
+ */
+async function visible(page: Page, target: ElementTarget, intent: Intent): Promise<Locator[]> {
+  const exact = await collect(page, () => named(page, target));
+  if (exact.length) return exact;
+  const related = await relatedFamily(page, target, intent);
+  if (related.length) return related;
+  for (const locate of recoveries(page, target, intent)) {
+    const found = await collect(page, locate);
+    if (found.length) return found;
   }
-  return found;
+  return [];
 }
 
-async function one(page: Page, target: ElementTarget): Promise<Locator> {
-  const matches = await visible(page, target);
+async function one(page: Page, target: ElementTarget, intent: Intent): Promise<Locator> {
+  const matches = await visible(page, target, intent);
   if (matches.length !== 1) throw new DiscoveryGap(matches.length ? "ambiguous element" : "no element");
   const [match] = matches;
   if (!match) throw new DiscoveryGap("no element");
   return match;
+}
+
+function recoveries(page: Page, target: ElementTarget, intent: Intent): Array<() => Locator> {
+  const name = target.name?.trim() || target.text?.trim();
+  const found: Array<() => Locator> = [];
+  if (!name) return found;
+
+  if (intent === "check" || intent === "click") {
+    found.push(() => page.getByText(name, { exact: true }));
+  }
+  if (target.role && target.name) {
+    const role = target.role as Parameters<Page["getByRole"]>[0];
+    found.push(() => page.getByRole(role, { name, exact: false }));
+  }
+  return found;
+}
+
+function relatedRoles(role: string | undefined, intent: Intent): readonly string[] | undefined {
+  if (!role) return undefined;
+  if ((FILL_ROLES as readonly string[]).includes(role) && (intent === "fill" || intent === "select" || intent === "check")) {
+    return FILL_ROLES;
+  }
+  if ((CLICK_ROLES as readonly string[]).includes(role) && (intent === "click" || intent === "check")) {
+    return CLICK_ROLES;
+  }
+  return undefined;
+}
+
+async function relatedFamily(page: Page, target: ElementTarget, intent: Intent): Promise<Locator[]> {
+  const name = target.name?.trim();
+  const roles = relatedRoles(target.role, intent);
+  if (!name || !roles) return [];
+  const found: Locator[] = [];
+  for (const role of roles) {
+    if (role === target.role) continue;
+    found.push(...await collect(page, () => page.getByRole(role as Parameters<Page["getByRole"]>[0], { name, exact: true })));
+  }
+  return found;
+}
+
+async function collect(page: Page, locate: () => Locator): Promise<Locator[]> {
+  let items: Locator[];
+  try {
+    items = await locate().all();
+  } catch {
+    return [];
+  }
+  const found: Locator[] = [];
+  for (const item of items) {
+    if (await item.evaluate((el, id) => Boolean(el.closest(`#${id}`)), OVERLAY_ID).catch(() => false)) continue;
+    if (await item.isVisible().catch(() => false)) found.push(item);
+  }
+  return found;
 }

@@ -73,20 +73,74 @@ async function proveStep(
 ): Promise<{ verdict?: CriterionResult["verdict"]; detail?: string; calls: number }> {
   if (!budget.canSpend()) return { calls: 0, verdict: "unmapped", detail: "model token budget exhausted" };
   try {
-    const response = await ctx.model.complete({ clause, text, page: await page.snapshot() });
-    budget.add(response.tokens);
-    const step = asStep(response.json, clause);
-    if (!step) return { calls: 1, verdict: "unmapped", detail: `model returned a step that failed validation: ${snippet(response.json)}` };
-    if (step.unresolved || !step.op) return { calls: 1, verdict: "unmapped", detail: "model left the step unresolved" };
-    await executeStep(page, step);
-    return { calls: 1 };
+    const snapshot = await page.snapshot();
+    const first = await ask(ctx, budget, { clause, text, page: snapshot });
+    if (first.outcome) return first.outcome;
+    try {
+      await executeStep(page, first.step!);
+      return { calls: 1 };
+    } catch (err) {
+      if (!missingElement(err) || !budget.canSpend()) return failed(err, clause, text, 1);
+      const reason = err instanceof Error ? err.message.split("\n")[0]! : "named element was not found";
+      const repair = await ask(ctx, budget, {
+        clause,
+        text,
+        page: snapshot,
+        repair: { previous: first.json, reason },
+      });
+      if (repair.outcome) return { ...repair.outcome, calls: 2 };
+      try {
+        await executeStep(page, repair.step!);
+        return { calls: 2 };
+      } catch (retryErr) {
+        return failed(retryErr, clause, text, 2);
+      }
+    }
   } catch (err) {
-    if (err instanceof AssertionFailed) return { calls: 1, verdict: "fail", detail: err.message };
-    if (err instanceof DiscoveryGap) return { calls: 1, verdict: "unmapped", detail: err.message };
-    if (err instanceof ModelFailure) return { calls: 1, verdict: "unmapped", detail: `model failure: ${err.message}` };
-    const message = err instanceof Error ? err.message.split("\n")[0] : "error";
-    return { calls: 1, verdict: "fail", detail: `${clause} "${text}" could not run: ${message}` };
+    return failed(err, clause, text, 1);
   }
+}
+
+async function ask(
+  ctx: RunContext,
+  budget: Budget,
+  req: { clause: Clause; text: string; page: string; repair?: { previous: unknown; reason: string } },
+): Promise<{ calls: number; json?: unknown; step?: StructuredStep; outcome?: { verdict?: CriterionResult["verdict"]; detail?: string; calls: number } }> {
+  try {
+    const response = await ctx.model.complete(req);
+    budget.add(response.tokens);
+    const step = asStep(response.json, req.clause);
+    if (!step) {
+      return { calls: 1, outcome: { calls: 1, verdict: "unmapped", detail: `model returned a step that failed validation: ${snippet(response.json)}` } };
+    }
+    if (step.unresolved || !step.op) {
+      return { calls: 1, outcome: { calls: 1, verdict: "unmapped", detail: "model left the step unresolved" } };
+    }
+    return { calls: 1, json: response.json, step };
+  } catch (err) {
+    if (err instanceof ModelFailure) {
+      return { calls: 1, outcome: { calls: 1, verdict: "unmapped", detail: `model failure: ${err.message}` } };
+    }
+    throw err;
+  }
+}
+
+function missingElement(err: unknown): boolean {
+  if (err instanceof DiscoveryGap) return err.message === "no element";
+  return err instanceof AssertionFailed && err.message === "named element is not visible";
+}
+
+function failed(
+  err: unknown,
+  clause: Clause,
+  text: string,
+  calls: number,
+): { verdict?: CriterionResult["verdict"]; detail?: string; calls: number } {
+  if (err instanceof AssertionFailed) return { calls, verdict: "fail", detail: err.message };
+  if (err instanceof DiscoveryGap) return { calls, verdict: "unmapped", detail: err.message };
+  if (err instanceof ModelFailure) return { calls, verdict: "unmapped", detail: `model failure: ${err.message}` };
+  const message = err instanceof Error ? err.message.split("\n")[0] : "error";
+  return { calls, verdict: "fail", detail: `${clause} "${text}" could not run: ${message}` };
 }
 
 function snippet(value: unknown): string {

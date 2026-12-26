@@ -85,6 +85,23 @@ test("a wrapped check still validates", () => {
   assert.equal(step?.expected, 0);
 });
 
+test("the locator prompt asks for the snapshot name and a visibility check", async () => {
+  let system = "";
+  const fetch = async (_url, init) => {
+    const body = JSON.parse(String(init.body));
+    system = body.messages[0].content;
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: '{"op":"reload"}' } }], usage: { total_tokens: 4 } }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+  const model = createChatModel({ apiKey: "secret-key", baseUrl: "http://example.test/v1", model: "m", fetch });
+  await model.complete({ clause: "then", text: "Ada is visible", page: '- cell "Ada"' });
+  assert.match(system, /full quoted name/);
+  assert.match(system, /expect "visible" or "hidden"/);
+  assert.match(system, /smallest element/);
+});
+
 test("Then cannot click, and a check needs the element the model named", () => {
   assert.equal(asStep({ op: "click", target: { role: "button", name: "Save" } }, "then"), null);
   assert.equal(asStep({ op: "check", target: { text: "Saved" }, expect: "visible" }, "given")?.op, "check");
