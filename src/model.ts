@@ -1,3 +1,5 @@
+import { chatTransport, type ChatModelOptions } from "./provider.js";
+
 type ClauseName = "given" | "when" | "then";
 
 type Op = "reload" | "click" | "fill" | "select" | "check";
@@ -83,44 +85,16 @@ Shapes:
 {"op":"check","target":{"role":"row"},"expect":"count","expected":0}
 JSON only. One object for this clause.`;
 
-interface ChatModelOptions {
-  apiKey: string;
-  baseUrl: string;
-  model: string;
-  fetch?: typeof fetch;
-  timeoutMs?: number;
-  backoffMs?: number[];
-}
-
 export function createChatModel(opts: ChatModelOptions): ModelClient {
-  const fetchImpl = opts.fetch ?? fetch;
-  const timeoutMs = opts.timeoutMs ?? 20_000;
+  const request = chatTransport(opts);
   const backoffMs = opts.backoffMs ?? [200, 800];
-  const endpoint = opts.baseUrl.replace(/\/$/, "") + "/chat/completions";
-
   return {
     async complete(req: ModelRequest): Promise<ModelResponse> {
       const prompt = userPrompt(req);
       let last = "model request failed";
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          const res = await fetchImpl(endpoint, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${opts.apiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: opts.model,
-              temperature: 0,
-              response_format: { type: "json_object" },
-              messages: [
-                { role: "system", content: SYSTEM },
-                { role: "user", content: prompt },
-              ],
-            }),
-            signal: AbortSignal.timeout(timeoutMs),
-          });
+          const res = await request(SYSTEM, prompt);
           if (res.status === 429 || res.status >= 500) {
             last = `model HTTP ${res.status}`;
             if (attempt < 2) {

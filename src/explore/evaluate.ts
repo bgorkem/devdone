@@ -2,7 +2,8 @@ import { canonicalJson, isSha256Hex } from "../provenance/hash.js";
 import { exactKeys, type Actual, type Contract, type Disposition, type Read } from "./contracts.js";
 import { quietMs, windowMs, type Event } from "./journal.js";
 
-interface Finding {
+/** One fact's result, the observed value when available and the event numbers that justify it. */
+export interface Finding {
   id: string;
   disposition: Disposition;
   evidence: number[];
@@ -14,6 +15,11 @@ function valid(condition: unknown): asserts condition {
   if (!condition) throw new Error("Invalid exploration evidence");
 }
 
+/**
+ * Compare a qualified value with its expectation. Row checks match the requested
+ * cells in order from the start of a single row. Values from two different rows
+ * cannot jointly establish a match.
+ */
 function matches(read: Read, actual: Actual) {
   if (read.kind === "rowContains" || read.kind === "rowAbsent") {
     valid(Array.isArray(actual));
@@ -23,6 +29,7 @@ function matches(read: Read, actual: Actual) {
   return actual === read.expected;
 }
 
+/** Check the recorded value's shape. Null is valid evidence of an unavailable read and cannot satisfy a predicate. */
 function qualified(read: Read, value: Actual) {
   if (value === null) return true; // Missing or ambiguous, never a negative measurement.
   if (read.kind === "rowContains" || read.kind === "rowAbsent") {
@@ -33,7 +40,22 @@ function qualified(read: Read, value: Actual) {
   return typeof value === typeof read.expected;
 }
 
-/** Reduce a single attempt. Invalid lineage is rejected, not partially scored. */
+/**
+ * Replay one committed attempt without calling the browser or the provider.
+ *
+ * A wrong count after a verified search contradicts the count requirement.
+ * If the input never retained the query, the same count leaves that conditional
+ * requirement unverified. The runner can also replay a prefix before deciding
+ * whether the next action has all its prerequisites.
+ *
+ * @param contract Frozen plan and digest used to record this attempt.
+ * @param events Ordered journal from the start of the attempt, possibly incomplete.
+ * @returns Individual facts, claims with supporting event references, and the
+ *   stop event if present. A contradiction takes precedence over an error,
+ *   then an unverified fact. Support requires every mandatory fact to pass.
+ * @throws If the journal mixes attempts, changes the plan identity, violates
+ *   action order or claims a settled result without consistent samples.
+ */
 export function evaluate({ plan, digest }: Contract, events: readonly Event[]) {
   const first = events[0];
   valid(first && typeof first.attempt === "string" && first.attempt.length > 0);
