@@ -70,7 +70,7 @@ After `npm run build`, run it as `node dist/cli.js` or `npx devdone`. `npx` runs
 | `--issue <n>` | parse, verify | GitHub issue whose body holds the criteria (read with your `gh` login). |
 | `--pr <n>` | parse, verify, triage | Pull request. Its linked issue ("Closes #n") supplies the criteria unless `--file`, `--spec`, or `--issue` is given, and it is the PR the comment goes to. `triage --pr` reads that pull request's diff. |
 | `-u, --url <app>` | verify | URL of the running app, or a path to a local `.html` file. |
-| `-o, --out <dir>` | verify | Proof folder. Default `.devdone/proof`. Cleared at the start of each run. |
+| `-o, --out <dir>` | verify | Proof folder. Default `.devdone/proof`. Must be missing or empty. Choose a fresh path for each run. |
 | `--video` | verify | Also record a video (`run.webm`). |
 | `--headed` | verify | Show the browser window (default headless). |
 | `--delay <ms>` | verify | Pause this many milliseconds between steps and after each criterion, so a headed or recorded run is easy to follow. Default `0`. |
@@ -214,6 +214,8 @@ npx devdone triage --pr 24 --json
 ```bash
 npx devdone verify-bundle .devdone/proof --commit <sha> --digest <sha>
 ```
+
+Use a trusted, private parent directory for `--out`. DevDone rejects symlinks and existing files or nonempty folders, including previous bundles. For example, use `--out .devdone/proof-2` for a second run. DevDone stages the bundle beside the destination and renames it into place after writing all reports. A cooperative lock prevents simultaneous runs at the same path. If a process is killed, leave its hidden staging folder and lock alone until you confirm the writer has stopped. Use a fresh path to retry. Keep metrics and GitHub summaries outside the bundle.
 
 Pass the commit SHA and a `manifestSha256` digest recorded separately from the proof directory, such as the value printed by `verify` or saved from `verify --json`. A rewritten manifest fails even if its self-hash is consistent.
 

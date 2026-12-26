@@ -1,4 +1,4 @@
-import { mkdir, rename, rm } from "node:fs/promises";
+import { mkdtemp, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright";
 import { installOverlay } from "./overlay.js";
@@ -30,9 +30,7 @@ interface ProofSession {
 /** Start a Chromium session for a proof run. */
 export async function startProofSession(opts: ProofOptions): Promise<ProofSession> {
   const { chromium } = await import("playwright");
-  // Start each run with a clean proof folder.
-  await rm(opts.outDir, { recursive: true, force: true });
-  await mkdir(opts.outDir, { recursive: true });
+  const videoDir = opts.video ? await mkdtemp(path.join(opts.outDir, ".video-")) : undefined;
   const browser = await chromium.launch({ headless: !opts.headed });
   let shot = 0;
   let videoN = 0;
@@ -41,11 +39,17 @@ export async function startProofSession(opts: ProofOptions): Promise<ProofSessio
     async openPage() {
       const context = await browser.newContext({
         viewport: { width: 1280, height: 800 },
-        ...(opts.video ? { recordVideo: { dir: path.join(opts.outDir, "video") } } : {}),
+        ...(videoDir ? { recordVideo: { dir: videoDir } } : {}),
       });
-      context.setDefaultTimeout(5000);
-      await installOverlay(context);
-      const page = await context.newPage();
+      let page: Page;
+      try {
+        context.setDefaultTimeout(5000);
+        await installOverlay(context);
+        page = await context.newPage();
+      } catch (error) {
+        await context.close();
+        throw error;
+      }
       return {
         page,
         async close() {
@@ -66,8 +70,8 @@ export async function startProofSession(opts: ProofOptions): Promise<ProofSessio
       return file;
     },
     async close() {
-      await rm(path.join(opts.outDir, "video"), { recursive: true, force: true });
       await browser.close();
+      if (videoDir) await rm(videoDir, { recursive: true, force: true });
     },
   };
 }

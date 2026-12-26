@@ -1,0 +1,15 @@
+{
+  "repository": "bgorkem/devdone-speckit-demo",
+  "long": {
+    "revision": "243eeadf7ce0339293c7a34ed3faca48714eff83",
+    "specSha256": "faa63e2f49ac778d9edb29831f3b31bad94aeec1324d1c0efa0c8c89f9384f0d",
+    "artifactId": "17912446016",
+    "manifestSha256": "6aca693d1acafd5d164ff3dc11c2f02af82ca13df98edee7321797c8eb5e2c50"
+  },
+  "short": {
+    "revision": "82039723011836446a4f7236de4281beca7181d8",
+    "specSha256": "b0c66b755ef54eee38ca5e5801feb93450dff2391b52cb3f54f3aa3f73c611c2",
+    "artifactId": "17913022506",
+    "manifestSha256": "2a1c495910a72b48fefd196305eb55af6c80c289e1169fbeb2ca6df41340c1dd"
+  }
+}

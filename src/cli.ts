@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { access, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -16,6 +16,7 @@ import {
 } from "./triage/index.js";
 import { agent } from "./agent.js";
 import { budgetFromEnv, builderModelFromEnv, modelFromEnv, modelNameFromEnv, Budget } from "./model.js";
+import { withProofOutput } from "./output.js";
 import { startProofSession } from "./capture.js";
 import { hideOverlay } from "./overlay.js";
 import { formatComment } from "./report.js";
@@ -116,7 +117,7 @@ Target:
   -u, --url <app>      URL of the running app, or a path to a local .html file.
 
 Output:
-  -o, --out <dir>      Where proof is saved. Default: .devdone/proof
+  -o, --out <dir>      Fresh or empty proof directory. Default: .devdone/proof
       --video          Also record a video of the run (run.webm).
       --headed         Show the browser window (default: headless).
       --delay <ms>     Pause this many milliseconds between steps and criteria,
@@ -364,6 +365,13 @@ async function main(argv: string[]): Promise<number> {
   const url = toAppUrl(values.url!);
   const delayMs = delayOpt(values.delay);
   const outDir = path.resolve(values.out!);
+  const metricsPath = metricsFileFrom(values.metrics);
+  const summaryPath = verifyMode === "gate" ? process.env.GITHUB_STEP_SUMMARY?.trim() : undefined;
+  for (const file of [metricsPath, summaryPath]) {
+    if (file && (path.resolve(file) === outDir || path.resolve(file).startsWith(outDir + path.sep))) {
+      throw new UsageError("Metrics and GitHub summaries must be outside the --out directory.");
+    }
+  }
   const jsonOut = values.json === true;
   const failFast = values["fail-fast"] === true;
   const model = modelFromEnv();
@@ -390,133 +398,157 @@ async function main(argv: string[]): Promise<number> {
   }
   const budget = new Budget(budgetFromEnv());
   const startedAt = new Date().toISOString();
-  const session = await startProofSession({ outDir, video: values.video!, headed: values.headed! });
-  const results: CriterionResult[] = [];
-  let video: string | undefined;
-  let modelCalls = 0;
-  let stoppedEarly = false;
-  try {
-    for (const c of criteria) {
-      const opened = await session.openPage();
-      let result: CriterionResult;
-      try {
-        result = await agent.prove(opened.page, { url, delayMs, model, budget }, c);
-      } catch (err) {
-        result = { criterion: c, steps:c.steps.map(s => ({...s, status:"blocked"})),
-          verdict: "error", detail: (err as Error).message.split("\n")[0] };
-      }
-      modelCalls += result.modelCalls ?? 0;
-      result.screenshot = path.relative(process.cwd(), await session.screenshot(opened.page, `criterion-${c.index}-${result.verdict}`));
-      results.push(result);
-      if (delayMs > 0) await opened.page.waitForTimeout(delayMs);
-      const mark = { pass: "✅ pass", fail: "❌ fail", unmapped: "⚪️ unmapped", error: "⚠️ error" }[result.verdict];
-      console.error(`${mark.padEnd(8)} ${c.index}. ${c.raw}${result.detail ? `\n         -> ${result.detail}` : ""}`);
-      await hideOverlay(opened.page);
-      const closed = await opened.close();
-      if (closed.video && !video) video = path.relative(process.cwd(), closed.video);
-      if (failFast && result.verdict !== "pass") {
-        stoppedEarly = results.length < criteria.length;
-        break;
-      }
-    }
-  } finally {
-    await session.close();
-  }
-
-  const skippedCount = criteria.length - results.length;
-  const overall = overallVerdict(results);
-  if (triage) triage = gateTriageWithVerification(triage, overall);
-
+  const reportPath = (file: string) => path.relative(process.cwd(), path.join(outDir, path.basename(file)));
   const verifierModel = modelNameFromEnv();
   const builderModel = values["builder-model"]?.trim() || builderModelFromEnv();
   const independentModel = areModelsIndependent(verifierModel, builderModel);
   const strictIsolation =
     values["strict-isolation"] === true || (verifyMode === "gate" && Boolean(builderModel));
   const isolationViolation = strictIsolation && !independentModel;
-  if (triage) triage = gateTriageWithIsolation(triage, independentModel, strictIsolation);
-
-  const finishedAt = new Date().toISOString();
-  const run: RunResult = {
-    url,
-    issue,
-    pr,
-    results,
-    video,
-    modelCalls,
-    startedAt,
-    finishedAt,
-    ...(triage ? { triage } : {}),
-    ...(verifyMode ? { mode: verifyMode } : {}),
-    ...(failFast ? { stoppedEarly, skippedCount } : {}),
-  };
-
-  await mkdir(outDir, { recursive: true });
-  const specIds = criteria.map((criterion) => criterion.specId).filter((id): id is string => Boolean(id));
   const specFormat = format === "auto" ? criteria[0]?.sourceFormat : format;
-  const evidenceInput = {
-    outDir,
-    specText: text,
-    spec: {
-      source: specSourceKind({
-        specFlag: values.spec,
-        fileFlag: values.file,
-        format: specFormat,
-      }),
-      specIds,
-      ...(filePath ? { file: repoRelativePath(filePath) ?? filePath } : {}),
-      ...(specFormat ? { format: specFormat } : {}),
-    },
-    contextIsolation: {
-      verifierModel,
-      ...(builderModel ? { builderModel } : {}),
-      inputsExposed: ["url", "criteria", "page"],
-      excluded: ["builder-transcript", "builder-notes", "implementation-plan"],
-    },
-    verdict: {
-      overall,
-      criteriaCount: results.length,
-      passedCount: results.filter((result) => result.verdict === "pass").length,
-      ...(triage ? { triage: triage.verdict } : {}),
-    },
-  };
 
-  // Hash the final verdict.json. It omits manifestSha256 so the digest is not
-  // circular. verdict.md displays that digest, so it is written last and is
-  // not listed as a hashed artifact.
-  await writeVerdictJson(outDir, { verdict: overall, proven: overall === "pass", source, run });
-  const preliminary = await buildEvidenceManifest({
-    ...evidenceInput,
-    artifacts: await collectProofArtifacts(outDir, results),
-  });
-  run.provenance = withIsolationFlags(preliminary.summary, strictIsolation, isolationViolation);
-  await writeVerdictJson(outDir, {
-    verdict: overall,
-    proven: overall === "pass",
-    source,
-    run,
-    omitManifestDigest: true,
-  });
-  const rebuilt = await buildEvidenceManifest({
-    ...evidenceInput,
-    artifacts: await collectProofArtifacts(outDir, results),
-    generatedAt: preliminary.manifest.generatedAt,
-  });
-  run.provenance = withIsolationFlags(rebuilt.summary, strictIsolation, isolationViolation);
-  await writeEvidenceManifest(outDir, rebuilt.manifest);
+  const { run, body, counts, durationMs, manifestSha256, git, overall, modelCalls } = await withProofOutput(outDir, async (stage) => {
+    const session = await startProofSession({ outDir: stage, video: values.video!, headed: values.headed! });
+    const results: CriterionResult[] = [];
+    let video: string | undefined;
+    let modelCalls = 0;
+    let stoppedEarly = false;
+    try {
+      for (const c of criteria) {
+        const opened = await session.openPage();
+        let result: CriterionResult;
+        try {
+          try {
+            result = await agent.prove(opened.page, { url, delayMs, model, budget }, c);
+          } catch (err) {
+            result = {
+              criterion: c,
+              steps: c.steps.map(s => ({ ...s, status: "blocked" })),
+              verdict: "error",
+              detail: (err as Error).message.split("\n")[0],
+            };
+          }
+          modelCalls += result.modelCalls ?? 0;
+          result.screenshot = reportPath(await session.screenshot(opened.page, `criterion-${c.index}-${result.verdict}`));
+          results.push(result);
+          if (delayMs > 0) await opened.page.waitForTimeout(delayMs);
+          const mark = { pass: "✅ pass", fail: "❌ fail", unmapped: "⚪️ unmapped", error: "⚠️ error" }[result.verdict];
+          console.error(`${mark.padEnd(8)} ${c.index}. ${c.raw}${result.detail ? `\n         -> ${result.detail}` : ""}`);
+          await hideOverlay(opened.page);
+        } finally {
+          const closed = await opened.close();
+          if (closed.video && !video) video = reportPath(closed.video);
+        }
+        if (failFast && result.verdict !== "pass") {
+          stoppedEarly = results.length < criteria.length;
+          break;
+        }
+      }
+    } finally {
+      await session.close();
+    }
 
-  const body = formatComment(run);
-  await writeFile(path.join(outDir, "verdict.md"), body + "\n");
+    const skippedCount = criteria.length - results.length;
+    const overall = overallVerdict(results);
+    if (triage) triage = gateTriageWithVerification(triage, overall);
+    if (triage) triage = gateTriageWithIsolation(triage, independentModel, strictIsolation);
 
-  const passed = results.filter((r) => r.verdict === "pass").length;
-  const counts = {
-    passedCount: passed,
-    criteriaCount: criteria.length,
-    stoppedEarly,
-    skippedCount,
-  };
-  const durationMs = durationMsBetween(startedAt, finishedAt);
-  const manifestSha256 = rebuilt.summary.manifestSha256;
-  const metricsPath = metricsFileFrom(values.metrics);
+    const finishedAt = new Date().toISOString();
+    const run: RunResult = {
+      url,
+      issue,
+      pr,
+      results,
+      video,
+      modelCalls,
+      startedAt,
+      finishedAt,
+      ...(triage ? { triage } : {}),
+      ...(verifyMode ? { mode: verifyMode } : {}),
+      ...(failFast ? { stoppedEarly, skippedCount } : {}),
+    };
+
+    const specIds = criteria.map((criterion) => criterion.specId).filter((id): id is string => Boolean(id));
+    const evidenceInput = {
+      outDir: stage,
+      specText: text,
+      spec: {
+        source: specSourceKind({
+          specFlag: values.spec,
+          fileFlag: values.file,
+          format: specFormat,
+        }),
+        specIds,
+        ...(filePath ? { file: repoRelativePath(filePath) ?? filePath } : {}),
+        ...(specFormat ? { format: specFormat } : {}),
+      },
+      contextIsolation: {
+        verifierModel,
+        ...(builderModel ? { builderModel } : {}),
+        inputsExposed: ["url", "criteria", "page"],
+        excluded: ["builder-transcript", "builder-notes", "implementation-plan"],
+      },
+      verdict: {
+        overall,
+        criteriaCount: results.length,
+        passedCount: results.filter((result) => result.verdict === "pass").length,
+        ...(triage ? { triage: triage.verdict } : {}),
+      },
+    };
+
+    // Hash the final verdict.json. It omits manifestSha256 so the digest is not
+    // circular. verdict.md displays that digest, so it is written last and is
+    // not listed as a hashed artifact.
+    await writeVerdictJson(stage, { verdict: overall, proven: overall === "pass", source, run });
+    const preliminary = await buildEvidenceManifest({
+      ...evidenceInput,
+      artifacts: await collectProofArtifacts(stage, results),
+    });
+    run.provenance = withIsolationFlags(preliminary.summary, strictIsolation, isolationViolation);
+    await writeVerdictJson(stage, {
+      verdict: overall,
+      proven: overall === "pass",
+      source,
+      run,
+      omitManifestDigest: true,
+    });
+    const rebuilt = await buildEvidenceManifest({
+      ...evidenceInput,
+      artifacts: await collectProofArtifacts(stage, results),
+      generatedAt: preliminary.manifest.generatedAt,
+    });
+    run.provenance = withIsolationFlags(rebuilt.summary, strictIsolation, isolationViolation);
+    await writeEvidenceManifest(stage, rebuilt.manifest);
+
+    const body = formatComment(run);
+    await writeFile(path.join(stage, "verdict.md"), body + "\n");
+
+    const passed = results.filter((r) => r.verdict === "pass").length;
+    const counts = {
+      passedCount: passed,
+      criteriaCount: criteria.length,
+      stoppedEarly,
+      skippedCount,
+    };
+    const durationMs = durationMsBetween(startedAt, finishedAt);
+    const manifestSha256 = rebuilt.summary.manifestSha256;
+    if (verifyMode === "sensor") {
+      const feedback = buildSensorFeedback({
+        overall,
+        counts,
+        modelCalls,
+        durationMs,
+        manifestSha256,
+        results,
+      });
+      await writeFile(path.join(stage, "sensor-feedback.json"), JSON.stringify(feedback, null, 2) + "\n");
+    }
+
+    return { run, body, counts, durationMs, manifestSha256, git: rebuilt.manifest.git, overall, modelCalls };
+  });
+
+  const { results, video, finishedAt } = run;
+  const { passedCount: passed, stoppedEarly, skippedCount } = counts;
   if (metricsPath) {
     const failedCount = results.filter((result) => result.verdict !== "pass").length;
     try {
@@ -525,8 +557,8 @@ async function main(argv: string[]): Promise<number> {
         buildMetricsRecord({
           timestamp: finishedAt,
           mode: verifyMode,
-          commitSha: rebuilt.manifest.git?.commitSha ?? run.provenance?.commitSha,
-          branch: rebuilt.manifest.git?.branch,
+          commitSha: git?.commitSha ?? run.provenance?.commitSha,
+          branch: git?.branch,
           pr,
           specFormat,
           criteriaCount: criteria.length,
@@ -546,18 +578,6 @@ async function main(argv: string[]): Promise<number> {
       const detail = err instanceof Error ? err.message : String(err);
       throw new UsageError(`Could not append metrics record to "${metricsPath}": ${detail}`);
     }
-  }
-
-  if (verifyMode === "sensor") {
-    const feedback = buildSensorFeedback({
-      overall,
-      counts,
-      modelCalls,
-      durationMs,
-      manifestSha256,
-      results,
-    });
-    await writeFile(path.join(outDir, "sensor-feedback.json"), JSON.stringify(feedback, null, 2) + "\n");
   }
 
   if (verifyMode === "gate") {
