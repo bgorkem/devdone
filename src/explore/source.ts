@@ -23,6 +23,14 @@ export function indexSource(bytes: Uint8Array) {
   return Object.freeze({ text, sha256: sha256Bytes(bytes), lines: Object.freeze(lines) });
 }
 
+/**
+ * Frozen snapshot from {@link indexSource} containing the original decoded
+ * text, the SHA-256 digest of the input bytes and a one-based line index.
+ *
+ * Each line's [startByte, endByte) range excludes the line ending and uses
+ * zero-based UTF-8 byte offsets. {@link resolveQuote} uses these ranges to
+ * tie citations to the exact document revision, even with multibyte text.
+ */
 export type Source = ReturnType<typeof indexSource>;
 
 /**

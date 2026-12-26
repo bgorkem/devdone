@@ -29,6 +29,14 @@ export interface Prediction {
   evidence: number[];
 }
 
+/**
+ * The agent proposed an action the runner cannot authorize. The reply may
+ * have unexpected fields, refer to an expired candidate, request the wrong
+ * operation or change the committed goal.
+ *
+ * Runners stop as `blocked` before dispatching the proposed action.
+ * Provider connection failures and timeouts stop the runner as `error`.
+ */
 export class InvalidProposal extends Error {}
 
 /** Injected offline provider returning raw JSON text and optional usage for one attempt. */
