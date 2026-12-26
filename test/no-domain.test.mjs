@@ -3,9 +3,9 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
-test("the CLI source has no finance-tracker field names or storage key", async () => {
+test("the CLI source has no Finance or FX fixture literals", async () => {
   const files = await walk("src");
-  const banned = /\bAmount\b|\bCategory\b|Add expense|devdone-finance|\bFood\b|\bTransport\b|Finance Tracker|£|localStorage\.removeItem/;
+  const banned = /\bAmount\b|\bCategory\b|Add expense|devdone-finance|\bFood\b|\bTransport\b|Finance Tracker|£|localStorage\.removeItem|[Ww]atchlist|\bG10\b|(?:EUR|GBP|NZD)\/(?:USD|GBP)/;
   const hits = [];
   for (const file of files) {
     const text = await readFile(file, "utf8");

@@ -158,6 +158,8 @@ test("verify writes evidence.json that verify-bundle accepts", { timeout: 120000
     );
 
     const verdict = JSON.parse(await readFile(path.join(fixture.outDir, "verdict.json"), "utf8"));
+    assert.equal(path.resolve(fixture.dir, verdict.results[0].screenshot),
+      path.join(fixture.outDir, evidence.artifacts.find(a => a.kind === "screenshot").path));
     assert.equal(verdict.provenance.manifestFile, "evidence.json");
     assert.equal(verdict.provenance.manifestSha256, undefined);
     assert.equal(verdict.provenance.specSha256, evidence.spec.sha256);
@@ -187,6 +189,8 @@ test("verify records --video artifacts and still passes verify-bundle", { timeou
     const cli = await runVerify(fixture, model, ["--video"]);
     assert.equal(cli.code, 0, cli.stderr + cli.stdout);
     const evidence = JSON.parse(await readFile(path.join(fixture.outDir, "evidence.json"), "utf8"));
+    const verdict = JSON.parse(await readFile(path.join(fixture.outDir, "verdict.json"), "utf8"));
+    assert.equal(path.resolve(fixture.dir, verdict.video), path.join(fixture.outDir, "run.webm"));
     assert.ok(evidence.artifacts.some((artifact) => artifact.kind === "video" && artifact.path.endsWith(".webm")));
     const bundled = await runCli(["verify-bundle", fixture.outDir], fixture.dir);
     assert.equal(bundled.code, 0, bundled.stderr + bundled.stdout);
@@ -206,11 +210,13 @@ test("verify records --builder-model and DEVDONE_BUILDER_MODEL", { timeout: 1200
     assert.equal(flagEvidence.contextIsolation.builderModel, "builder-a");
     assert.equal(flagEvidence.contextIsolation.independentModel, true);
 
+    fixture.outDir = path.join(fixture.dir, "proof-2");
     const fromEnv = await runVerify(fixture, model, [], { DEVDONE_BUILDER_MODEL: "builder-b" });
     assert.equal(fromEnv.code, 0, fromEnv.stderr + fromEnv.stdout);
     const envEvidence = JSON.parse(await readFile(path.join(fixture.outDir, "evidence.json"), "utf8"));
     assert.equal(envEvidence.contextIsolation.builderModel, "builder-b");
 
+    fixture.outDir = path.join(fixture.dir, "proof-3");
     const flagWins = await runVerify(fixture, model, ["--builder-model", "builder-flag"], {
       DEVDONE_BUILDER_MODEL: "builder-env",
     });
@@ -296,6 +302,7 @@ test("verify --triage --strict-isolation prevents auto-approvable when models ma
     const independentVerdict = JSON.parse(await readFile(path.join(fixture.outDir, "verdict.json"), "utf8"));
     assert.equal(independentVerdict.triage.verdict, "auto-approvable");
 
+    fixture.outDir = path.join(fixture.dir, "proof-4");
     const matched = await runVerify(fixture, model, [
       "--triage",
       "--base",

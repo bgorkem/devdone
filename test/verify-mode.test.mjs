@@ -144,6 +144,7 @@ test("--fail-fast stops after the first non-pass criterion", { timeout: 120000 }
     const fullVerdict = JSON.parse(await readFile(path.join(fixture.outDir, "verdict.json"), "utf8"));
     assert.equal(fullVerdict.results.length, 3);
 
+    fixture.outDir = path.join(fixture.dir, "proof-2");
     const cli = await runVerify(fixture, model, ["--mode", "sensor", "--fail-fast", "--json"]);
     assert.equal(cli.code, 3, cli.stderr + cli.stdout);
     const summary = JSON.parse(cli.stdout);
@@ -260,6 +261,7 @@ test("--mode gate auto-enables strict isolation when a builder model is set", { 
     assert.equal(matchedVerdict.provenance.isolationViolation, true);
     assert.equal(matchedVerdict.triage.verdict, "human-review-required");
 
+    fixture.outDir = path.join(fixture.dir, "proof-3");
     const fromEnv = await runVerify(
       fixture,
       model,
@@ -268,6 +270,7 @@ test("--mode gate auto-enables strict isolation when a builder model is set", { 
     );
     assert.equal(fromEnv.code, 3, fromEnv.stderr + fromEnv.stdout);
 
+    fixture.outDir = path.join(fixture.dir, "proof-4");
     const independent = await runVerify(fixture, model, [
       "--mode",
       "gate",

@@ -31,13 +31,7 @@ export async function collectProofArtifacts(
     });
   }
 
-  for (const name of names.filter((entry) => entry.endsWith(".png")).sort()) {
-    if (claimed.has(name)) continue;
-    claimed.add(name);
-    artifacts.push({ kind: "screenshot", path: name });
-  }
-
-  for (const name of names.filter((entry) => entry.endsWith(".webm")).sort()) {
+  for (const name of names.filter((entry) => /^(run|criterion-\d+)\.webm$/.test(entry)).sort()) {
     artifacts.push({ kind: "video", path: name });
   }
 

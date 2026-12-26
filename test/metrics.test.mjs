@@ -428,6 +428,7 @@ test("verify --metrics and DEVDONE_METRICS_FILE append a ledger record after evi
     assert.equal(flaggedRecords[0].independentModel, true);
 
     const envFile = path.join(fixture.dir, "from-env.jsonl");
+    fixture.outDir = path.join(fixture.dir, "proof-2");
     const fromEnv = await runVerify(fixture, model, [], { DEVDONE_METRICS_FILE: envFile });
     assert.equal(fromEnv.code, 0, fromEnv.stderr + fromEnv.stdout);
     const envRecords = await loadMetricsRecords(envFile);
@@ -436,6 +437,7 @@ test("verify --metrics and DEVDONE_METRICS_FILE append a ledger record after evi
 
     const flagWins = path.join(fixture.dir, "flag-wins.jsonl");
     const ignoredEnv = path.join(fixture.dir, "ignored-env.jsonl");
+    fixture.outDir = path.join(fixture.dir, "proof-3");
     const override = await runVerify(fixture, model, ["--metrics", flagWins], {
       DEVDONE_METRICS_FILE: ignoredEnv,
     });

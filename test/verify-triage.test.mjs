@@ -327,6 +327,7 @@ test("verify --triage --pr reads the pull-request diff unless --base is explicit
     assert.equal(prVerdict.triage.verdict, "auto-approvable");
     assert.deepEqual(prVerdict.triage.changedFiles, ["docs/guide.md"]);
 
+    fixture.outDir = path.join(fixture.dir, "proof-2");
     const fromBase = await runVerify(fixture, model, ["--triage", "--pr", "7", "--base", "HEAD~1"], {
       pathPrefix: gh.binDir,
     });
