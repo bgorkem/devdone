@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { allocateExploration } from "../output.js";
 import { readGitProvenance } from "../provenance/git.js";
 import { isSha256Hex } from "../provenance/hash.js";
+import { buildDigest, snapshotApp } from "./app.js";
 import { prepareScript, reconstruct, toolDigest, writeBundle, type Script } from "./bundle.js";
 import { checkExploration } from "./read-bundle.js";
 import { renderReport } from "./report.js";
@@ -50,10 +51,11 @@ function options(args: string[], checking: boolean) {
   const parsed = parseArgs({ args, allowPositionals: true, tokens: true, options: {
     file: { type: "string", short: "f" }, spec: { type: "string" }, json: { type: "boolean" },
     url: { type: "string", short: "u" }, out: { type: "string", short: "o" }, plan: { type: "string" },
+    "app-dir": { type: "string" }, "build-digest": { type: "string" },
     digest: { type: "string" }, commit: { type: "string" },
   } });
   const seen = new Set<string>();
-  const forbidden = checking ? ["url", "out", "plan"] : ["digest", "commit"];
+  const forbidden = checking ? ["url", "out", "plan", "app-dir"] : ["digest", "commit"];
   for (const token of parsed.tokens) {
     if (token.kind !== "option") continue;
     if (seen.has(token.name) || forbidden.includes(token.name) || token.value?.trim() === "") {
@@ -66,7 +68,10 @@ function options(args: string[], checking: boolean) {
     throw new InvocationError(checking ? "Pass one exploration directory." : "Unexpected positional argument.");
   }
   if ((v.file && v.spec) || (!checking && !v.file && !v.spec)) throw new InvocationError("Choose --file or --spec.");
-  if (!checking && (!v.plan || !v.url)) throw new InvocationError("Scripted exploration requires --plan and --url.");
+  if (!checking && (!v.plan || Boolean(v.url) === Boolean(v["app-dir"]))) {
+    throw new InvocationError("Supply --plan and exactly one of --url or --app-dir.");
+  }
+  if (v["build-digest"] && !isSha256Hex(v["build-digest"])) throw new InvocationError("Expected a SHA-256 build digest.");
   if (v.digest && !isSha256Hex(v.digest)) throw new InvocationError("Expected a SHA-256 manifest digest.");
   if (v.commit && !/^[a-f0-9]{40}$/.test(v.commit)) throw new InvocationError("Expected a full Git commit SHA.");
   return { ...v, dir: parsed.positionals[0] };
@@ -84,28 +89,31 @@ export async function explorationCommand(command: string, args: string[]): Promi
     const source = local ? await loadSource(local, !!v.spec) : undefined;
     if (checking) {
       phase = "bundle";
-      const result = await checkExploration(v.dir!, { source: source?.sha256, digest: v.digest, commit: v.commit });
+      const result = await checkExploration(v.dir!, { source: source?.sha256, digest: v.digest, commit: v.commit, build: v["build-digest"] });
       if (v.json) console.log(JSON.stringify(result));
-      else if (result.ok) console.log(`Replay consistent (${result.checks.trust})\n${renderReport(result)}\nManifest: ${result.manifestSha256}`);
+      else if (result.ok) console.log(`Replay consistent (${result.checks.trust})\n${renderReport(result)}\nBuild: ${result.buildSha256}\nManifest: ${result.manifestSha256}`);
       else console.error(result.error);
       return result.ok ? 0 : 3;
     }
 
     phase = "plan";
-    const url = fixtureUrl(v.url!);
+    const url = v.url ? fixtureUrl(v.url) : undefined;
     const planFile = await stat(v.plan!);
     if (!planFile.isFile() || planFile.size > 128 * 1024) throw new InvocationError("Expected a plan file up to 128 KiB.");
     const script: Script = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await readFile(v.plan!)));
     const { contract } = prepareScript(source!, script);
+    if (Boolean(script.app) !== Boolean(v["app-dir"])) throw new InvocationError("The plan must include an app policy exactly when using --app-dir.");
     const proposals = contract.plan.stages.flatMap(s => s.action ? [{ stage: s.id, op: s.action.op }] : []);
     const identity = { commit: readGitProvenance()?.commitSha ?? null, toolSha256: await toolDigest() };
     phase = "output";
     runDir = await allocateExploration(v.out ?? ".devdone/exploration");
     phase = "fixture";
-    const html = await fetchFixture(url);
+    const html = url ? await fetchFixture(url) : await snapshotApp(v["app-dir"]!, script.app!);
+    if (v["build-digest"] && buildDigest(html) !== v["build-digest"]) throw new InvocationError("Build digest mismatch.");
     phase = "browser";
     const { chromium } = await import("playwright");
-    const browser = await chromium.launch();
+    // Never inherit the caller's model, GitHub or cloud credentials in the browser process.
+    const browser = await chromium.launch({ env: {}, chromiumSandbox: true });
     let events;
     try {
       events = await runScripted(browser, contract, html, proposals);
@@ -115,10 +123,10 @@ export async function explorationCommand(command: string, args: string[]): Promi
     phase = "bundle";
     const bundle = reconstruct(source!, script, events, identity);
     const manifestSha256 = await writeBundle(runDir, bundle);
-    const result = await checkExploration(runDir, { source: source!.sha256 });
+    const result = await checkExploration(runDir, { source: source!.sha256, build: buildDigest(html) });
     if (!result.ok || result.manifestSha256 !== manifestSha256) throw new Error("Replay failed");
     if (v.json) console.log(JSON.stringify({ runDir, ...result }));
-    else console.log(`${renderReport(result)}\nRun: ${runDir}\nManifest: ${manifestSha256}`);
+    else console.log(`${renderReport(result)}\nRun: ${runDir}\nBuild: ${result.buildSha256}\nManifest: ${manifestSha256}`);
     return result.execution === "error" ? 1 : 0;
   } catch (error) {
     const empty = phase === "source" && error instanceof Error && error.message === "Empty source";
@@ -126,6 +134,8 @@ export async function explorationCommand(command: string, args: string[]): Promi
       : empty ? "Empty source"
       : phase === "plan" ? "Check the plan file, source digest, permissions and citations."
       : phase === "output" ? "Choose a writable, dedicated --out parent without symlinks."
+      : phase === "fixture" && args.some(arg => arg === "--app-dir" || arg.startsWith("--app-dir="))
+        ? "Cannot load static build. Check index.html, supported asset types, links and size limits."
       : phase === "arguments" ? "Invalid options. See devdone --help."
       : `Exploration failed during ${phase}`;
     if (args.includes("--json")) console.log(JSON.stringify({ advisory: true, execution: "error", error: message, runDir }));

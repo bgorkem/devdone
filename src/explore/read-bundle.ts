@@ -11,6 +11,7 @@ export interface Pins {
   source?: string;
   commit?: string;
   digest?: string;
+  build?: string;
 }
 
 /** Distinguish a missing input directory from a present but invalid bundle. */
@@ -35,7 +36,7 @@ export async function checkExploration(dir: string, pins: Pins = {}) {
   const root = path.resolve(dir);
   const checks = {
     integrity: "unchecked", consistency: "unchecked", source: "unchecked",
-    commit: "unchecked", trust: "unanchored",
+    commit: "unchecked", build: "unchecked", trust: "unanchored",
   };
   let phase: keyof typeof checks = "integrity";
   try {
@@ -78,7 +79,13 @@ export async function checkExploration(dir: string, pins: Pins = {}) {
       if (pins.commit !== commit) throw new Error();
       checks.commit = "matched";
     }
-    return { ok: true, checks, manifestSha256, ...replay.document.report } as const;
+    const { buildSha256 } = replay.document.metadata;
+    if (pins.build) {
+      phase = "build";
+      if (pins.build !== buildSha256) throw new Error();
+      checks.build = "matched";
+    }
+    return { ok: true, checks, manifestSha256, buildSha256, ...replay.document.report } as const;
   } catch (error) {
     if (error instanceof MissingBundle) throw error;
     checks[phase] = "failed";

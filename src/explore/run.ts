@@ -8,12 +8,13 @@ import { journal } from "./journal.js";
 import { commitPlan } from "./plan.js";
 import { capabilities, InvalidProposal, select, type Prediction, type Request, type ProviderCall } from "./protocol.js";
 import type { Source } from "./source.js";
-import { dispatch, observeGeneration, offlineContext, runScripted, visibleRows } from "./tools.js";
+import { buildDigest, openFixture, type Fixture } from "./app.js";
+import { ready, dispatch, observeGeneration, offlineContext, runScripted, visibleRows } from "./tools.js";
 
-/** Inputs shared by both strategies. Only trusted synthetic HTML and an offline provider stub belong in this harness. */
+/** Inputs shared by both strategies. Only reviewed fixtures and an offline provider stub belong in this harness. */
 interface Trial {
   browser: Browser;
-  html: string;
+  html: Fixture;
   source: Source;
   allowed: readonly Action[];
   send: ProviderCall;
@@ -80,7 +81,7 @@ export async function runAutonomous({ browser, html, source, allowed, send, budg
   const policy = choices(allowed);
   const digest = sha256Bytes(canonicalJson({ source: source.sha256, allowed, role: "autonomous" }));
   const log = journal({ digest });
-  log.append({ type: "start", build: sha256Bytes(html) });
+  log.append({ type: "start", build: buildDigest(html) });
   const observations: { seq: number; snapshot: string }[] = [];
   const stop = (reason: "finish" | "blocked" | "error", detail: string, prediction?: Prediction) => {
     log.append({ type: "stop", reason, detail });
@@ -90,21 +91,19 @@ export async function runAutonomous({ browser, html, source, allowed, send, budg
   try {
     budget.signal.throwIfAborted();
     context = await offlineContext(browser);
-    const page = await context.newPage();
     let failed = false;
-    page.on("pageerror", () => { failed = true; });
-    await page.setContent(html);
+    const page = await openFixture(context, html, () => { failed = true; });
     const generation = await observeGeneration(page);
     const version = () => generation.evaluate(get => get());
     const main = page.getByRole("main");
     for (let i = 0; i <= 12; i++) {
       const stage = "observation-" + i;
       const before = await version();
-      if (await main.count() !== 1 || await main.getAttribute("data-ready") !== "true") {
+      if (!await ready(main, html)) {
         return stop("blocked", "unready scope");
       }
       const snapshot = await main.ariaSnapshot();
-      const rows = await visibleRows(main);
+      const rows = await visibleRows(main, typeof html === "string" ? undefined : html.policy.completeTable);
       if (failed) return stop("error", "page failure");
       if (before !== await version()) return stop("blocked", "unstable observation");
       const seq = log.append({ type: "sample", generation: before, stage, values: [rows] });

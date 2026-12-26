@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext, Locator, Page } from "playwright";
-import { sha256Bytes } from "../provenance/hash.js";
+import { buildDigest, openFixture, type Fixture } from "./app.js";
 import { exactKeys, type Action, type Actual, type Contract, type Proposal, type Read } from "./contracts.js";
 import { InvalidProposal } from "./protocol.js";
 import { evaluate } from "./evaluate.js";
@@ -10,21 +10,49 @@ async function unique(locator: Locator) {
   return await locator.count() === 1 && await locator.isVisible();
 }
 
+/** Require a unique main region, no busy indicators and the reviewed readiness signal. */
+export async function ready(main: Locator, fixture: Fixture) {
+  if (!await unique(main) || await main.locator('[aria-busy="true"]').count()
+      || await main.getAttribute("aria-busy") === "true") return false;
+  const marker = await main.getAttribute("data-ready");
+  if (typeof fixture === "string") return marker === "true";
+  const { role, name } = fixture.policy.ready;
+  return (marker === null || marker === "true") && await unique(main.getByRole(role, { name, exact: true }));
+}
+
 /**
  * Read visible data rows from the fixture's single complete native table.
  *
  * @param main Scope containing the table. The fixture declares completeness
  *   with `data-complete="true"`. Only direct body rows and cells are read.
+ * @param complete Explicit review of a static app's table when it lacks a marker.
  * @returns Cell text grouped by row. An empty array means no visible rows.
  *   Null means the reader could not establish a reliable collection, for
  *   example because two tables matched or a loading row spanned columns.
  */
-export async function visibleRows(main: Locator): Promise<string[][] | null> {
+export async function visibleRows(main: Locator, complete?: boolean): Promise<string[][] | null> {
   const table = main.getByRole("table");
-  if (!await unique(table) || await table.getAttribute("data-complete") !== "true") return null;
+  if (await table.count() !== 1) return null;
+  const marker = await table.getAttribute("data-complete");
+  if (complete === false || (marker === null ? !complete : marker !== "true")) return null;
   const body = table.locator(":scope > tbody");
   if (await body.count() !== 1 || await table.getAttribute("aria-rowcount") !== null) return null;
+  if (!await table.isVisible()) {
+    // An empty native table without a header can have width but zero height.
+    // Only accept an explicitly reviewed, rendered, structurally empty body.
+    if (!complete) return null;
+    const empty = await body.evaluate(el => {
+      const owner = el.parentElement;
+      return owner instanceof HTMLTableElement && owner.getBoundingClientRect().width > 0
+        && owner.getBoundingClientRect().height === 0 && getComputedStyle(owner).visibility === "visible"
+        && getComputedStyle(el).display === "table-row-group" && getComputedStyle(el).visibility === "visible"
+        && !el.closest('[hidden], [aria-hidden="true"]') && el.childElementCount === 0;
+    });
+    return empty ? [] : null;
+  }
   const rows = await body.evaluate(el => {
+    if (el.closest('[hidden], [aria-hidden="true"]') || getComputedStyle(el).display === "none"
+        || getComputedStyle(el).visibility !== "visible") return null;
     const visible = (node: Element) => node.getClientRects().length > 0
       && getComputedStyle(node).visibility === "visible" && !node.closest('[aria-hidden="true"]');
     const result: string[][] = [];
@@ -107,7 +135,7 @@ export async function dispatch(main: Locator, action: Action, current: () => Pro
 }
 
 /**
- * Create a fresh offline context for trusted synthetic HTML.
+ * Create a fresh offline context for a reviewed fixture or static build.
  * Service workers and downloads are disabled and routed requests are aborted.
  * The caller owns cleanup after setup succeeds. Use only controlled fixtures.
  */
@@ -136,15 +164,15 @@ type Driver = (snapshot: string, goal: Action, stage: string) => Promise<Proposa
  *
  * @param browser Shared browser. Each attempt opens and closes its own context.
  * @param contract Frozen stages, checks and prerequisite relationships.
- * @param html Trusted synthetic fixture loaded into the fresh page.
+ * @param html Trusted synthetic HTML or a reviewed static application snapshot.
  * @param script Fixed proposals or a driver choosing the next committed operation.
  * @param signal Optional cancellation checked during execution and sampling.
  * @returns A journal for evaluate, including the reason execution stopped.
  *   Completion means all stages were visited. Individual claims may still fail.
  */
-export async function runScripted(browser: Browser, contract: Contract, html: string, script: readonly Proposal[] | Driver, signal?: AbortSignal) {
+export async function runScripted(browser: Browser, contract: Contract, html: Fixture, script: readonly Proposal[] | Driver, signal?: AbortSignal) {
   const log = journal(contract);
-  log.append({ type: "start", build: sha256Bytes(html) });
+  log.append({ type: "start", build: buildDigest(html) });
   const stop = (reason: "finish" | "blocked" | "unstable" | "complete" | "error", detail: string) => {
     log.append({ type: "stop", reason, detail });
     return log.events;
@@ -155,11 +183,8 @@ export async function runScripted(browser: Browser, contract: Contract, html: st
   try {
     signal?.throwIfAborted();
     context = await offlineContext(browser);
-    const page = await context.newPage();
     let failed = false;
-    page.on("pageerror", () => { failed = true; });
-    page.on("crash", () => { failed = true; });
-    await page.setContent(html);
+    const page = await openFixture(context, html, () => { failed = true; });
     const generation = await observeGeneration(page);
     const version = () => generation.evaluate(get => get());
     const main = page.getByRole("main");
@@ -198,10 +223,9 @@ export async function runScripted(browser: Browser, contract: Contract, html: st
         if (failed) return stop("error", "page failure at " + phase);
         signal?.throwIfAborted();
         const before = await version();
-        if (await unique(main) && await main.getAttribute("data-ready") === "true"
-            && !await main.locator('[aria-busy="true"]').count() && await main.getAttribute("aria-busy") !== "true") {
+        if (await ready(main, html)) {
           // Count and row predicates must see the very same body snapshot.
-          const rows = stage.reads.some(read => !("name" in read)) ? await visibleRows(main) : null;
+          const rows = stage.reads.some(read => !("name" in read)) ? await visibleRows(main, typeof html === "string" ? undefined : html.policy.completeTable) : null;
           const values = await Promise.all(stage.reads.map(read => measure(main, read, rows)));
           if (failed) return stop("error", "page failure at " + phase);
           if (before === await version()) {

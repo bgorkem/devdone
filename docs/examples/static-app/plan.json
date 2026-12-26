@@ -1,0 +1,49 @@
+{
+  "sourceSha256": "28fffd9542de953bf64d16897e4ad5501cbb0c2e14c8e1f90ba490a31e2508dd",
+  "app": {
+    "ready": { "role": "heading", "name": "Finance Tracker" },
+    "completeTable": true
+  },
+  "allowed": [
+    { "op": "fill", "name": "Amount", "value": "20" },
+    { "op": "fill", "name": "Category", "value": "Food" },
+    { "op": "click", "name": "Add expense" }
+  ],
+  "draft": {
+    "stages": [
+      {
+        "id": "initial", "requires": [],
+        "reads": [{ "id": "empty", "kind": "rowCount", "expected": 0, "requires": [] }]
+      },
+      {
+        "id": "enterAmount", "requires": ["empty"],
+        "action": { "op": "fill", "name": "Amount", "value": "20" },
+        "reads": [{ "id": "amount", "kind": "value", "name": "Amount", "expected": "20", "requires": [] }]
+      },
+      {
+        "id": "enterCategory", "requires": ["amount"],
+        "action": { "op": "fill", "name": "Category", "value": "Food" },
+        "reads": [
+          { "id": "category", "kind": "value", "name": "Category", "expected": "Food", "requires": [] },
+          { "id": "retained", "kind": "value", "name": "Amount", "expected": "20", "requires": [] }
+        ]
+      },
+      {
+        "id": "submit", "requires": ["category", "retained"],
+        "action": { "op": "click", "name": "Add expense" },
+        "reads": [
+          { "id": "single", "kind": "rowCount", "expected": 1, "requires": [] },
+          { "id": "expense", "kind": "rowContains", "expected": ["£20.00, Food"], "requires": [] }
+        ]
+      }
+    ],
+    "claims": [{ "id": "add-expense", "mandatory": ["single", "expense"] }],
+    "citations": [{
+      "claim": "add-expense",
+      "line": 1,
+      "quote": "Starting with an empty expense list, add 20 for Food. The list should contain one row labelled £20.00, Food.",
+      "basis": "explicit"
+    }],
+    "exclusions": []
+  }
+}
