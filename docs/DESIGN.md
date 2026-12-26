@@ -67,7 +67,7 @@ One clause is one command:
 }
 ```
 
-The target names a role and accessible name, or exact text. It is not a CSS selector and not a purpose. The prompt asks the model to copy the full accessible name from the page snapshot, and to use `visible` or `hidden` when the clause asks whether a value is on the page. The CLI looks up that exact name first. If nothing visible matches, it may use one unique visible element with the same text, a containing accessible name, or the same name on a related control. Two matches are unmapped. If the named element is still missing, the agent asks the model once more with the failed command. A text or value mismatch is not retried.
+The target names a role and accessible name, or exact text. It is not a CSS selector and not a purpose. The prompt asks the model to copy the full accessible name from the page snapshot, and to use `visible` or `hidden` when the clause asks whether a value is on the page. The CLI looks up that exact name first. If nothing visible matches, it may use one unique visible element with the same name on a related control in the same role family, then the same text, then a containing accessible name. Two matches are unmapped. If the named element is still missing, the agent asks the model once more with the failed command. A text or value mismatch is not retried.
 
 ### Cost and latency
 

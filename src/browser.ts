@@ -90,12 +90,14 @@ function named(page: Page, target: ElementTarget): Locator {
 
 /**
  * Exact role and name first. If that finds nothing, accept one unique visible
- * near match: the same text, a containing accessible name, or the same name
- * on a related control role. Two matches stay ambiguous.
+ * near match: the same name on a related control in the same role family, the
+ * same text, or a containing accessible name. Two matches stay ambiguous.
  */
 async function visible(page: Page, target: ElementTarget, intent: Intent): Promise<Locator[]> {
   const exact = await collect(page, () => named(page, target));
   if (exact.length) return exact;
+  const related = await relatedFamily(page, target, intent);
+  if (related.length) return related;
   for (const locate of recoveries(page, target, intent)) {
     const found = await collect(page, locate);
     if (found.length) return found;
@@ -123,15 +125,28 @@ function recoveries(page: Page, target: ElementTarget, intent: Intent): Array<()
     const role = target.role as Parameters<Page["getByRole"]>[0];
     found.push(() => page.getByRole(role, { name, exact: false }));
   }
-  if (intent === "fill" || intent === "select") {
-    for (const role of FILL_ROLES) {
-      if (role !== target.role) found.push(() => page.getByRole(role, { name, exact: true }));
-    }
+  return found;
+}
+
+function relatedRoles(role: string | undefined, intent: Intent): readonly string[] | undefined {
+  if (!role) return undefined;
+  if ((FILL_ROLES as readonly string[]).includes(role) && (intent === "fill" || intent === "select" || intent === "check")) {
+    return FILL_ROLES;
   }
-  if (intent === "click") {
-    for (const role of CLICK_ROLES) {
-      if (role !== target.role) found.push(() => page.getByRole(role, { name, exact: true }));
-    }
+  if ((CLICK_ROLES as readonly string[]).includes(role) && (intent === "click" || intent === "check")) {
+    return CLICK_ROLES;
+  }
+  return undefined;
+}
+
+async function relatedFamily(page: Page, target: ElementTarget, intent: Intent): Promise<Locator[]> {
+  const name = target.name?.trim();
+  const roles = relatedRoles(target.role, intent);
+  if (!name || !roles) return [];
+  const found: Locator[] = [];
+  for (const role of roles) {
+    if (role === target.role) continue;
+    found.push(...await collect(page, () => page.getByRole(role as Parameters<Page["getByRole"]>[0], { name, exact: true })));
   }
   return found;
 }

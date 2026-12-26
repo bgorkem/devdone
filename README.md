@@ -129,7 +129,7 @@ npx devdone verify --file mock/criteria.md --url mock/index.html --out .devdone/
 What the agent does with the model:
 
 1. **Each clause.** The agent asks the model for one JSON command and sends the current page with the clause. Given and When may `reload`, `click`, `fill`, `select`, or `check`. Then is only `check`. The command names the element by role and accessible name, or by exact text. The prompt asks the model to copy the full name from the accessibility snapshot. A visibility clause should use `visible` or `hidden`, and the smallest element for that value.
-2. **One match.** The CLI looks up that exact role and name first. If nothing visible matches, it may use one unique visible element with the same text, a containing accessible name, or the same name on a related control such as `searchbox` for `textbox`. Two matches are `unmapped`. The CLI does not click either one.
+2. **One match.** The CLI looks up that exact role and name first. If nothing visible matches, it may use one unique visible element with the same name on a related control in the same role family, such as `searchbox` for `textbox`, then the same text, then a containing accessible name. Two matches are `unmapped`. The CLI does not click either one.
 3. **Checks.** `visible`, `hidden`, `text`, `value`, and `count` read the named element. The CLI does not search the page for a number, a row, a list, or a bar.
 4. **One correction.** If the named element is not found, the agent asks the model once more with the failed command and the same page. A text or value mismatch is not retried.
 5. **No other fallback.** If the budget is spent, the call fails, or the JSON fails validation, the step is `unmapped`.
