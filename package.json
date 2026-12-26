@@ -1,6 +1,6 @@
 {
   "name": "devdone",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Verify acceptance criteria (Given/When/Then, EARS, Spec Kit) in a real browser, with diff triage, tamper-evident provenance bundles, context isolation, and factory metrics.",
   "type": "module",
   "license": "MIT",

@@ -20,10 +20,11 @@ export interface StructuredStep {
   expected?: string | number;
 }
 
-interface ModelRequest {
+export interface ModelRequest {
   clause?: ClauseName;
   text?: string;
   page?: string;
+  repair?: { previous: unknown; reason: string };
 }
 
 interface ModelResponse {
@@ -58,20 +59,27 @@ export class Budget {
 
 const SYSTEM = `You translate one acceptance-criteria clause into one JSON command.
 The application is unknown. Name the accessible element yourself. Do not invent CSS selectors.
-The user message includes the current page. Name an element that is on that page.
+The user message includes the current page as an accessibility snapshot. Each line shows a role and its accessible name in quotes.
+Copy that role and the full quoted name. Do not shorten a name to its first word.
+A row name is often the whole row. A cell name is often one value. When the clause says a value is visible or hidden, name the smallest element for that value, such as the cell, or use {"text":"that value"} when the exact text is on the page.
+Use expect "visible" or "hidden" when the clause asks whether something is visible or hidden. Use expect "text" only when the clause asks for the element's text.
+Use the role printed in the snapshot. A field may be textbox, searchbox, or combobox.
 The CLI only reloads, clicks, fills, selects, or checks the element you name. It has no built-in phrases.
+The CLI looks up your exact role and name first. If that finds nothing, it may use one unique visible element with the same text, a containing accessible name, or the same name on a related control. Two matches stay unresolved. Still copy the snapshot name.
 Then is only {"op":"check"}. Given and When may reload, click, fill, select, or check.
 Return {"unresolved":true} when you cannot name the element.
+If the user message includes a previous command that missed, return a corrected command for the same clause. If the element is absent, return the same check or {"unresolved":true}. Do not name a different element to force a pass.
 Shapes:
 {"op":"reload"}
 {"op":"click","target":{"role":"button","name":"Save"}}
 {"op":"fill","target":{"role":"textbox","name":"Email"},"value":"ada@example.com"}
 {"op":"select","target":{"role":"combobox","name":"Size"},"value":"Large"}
 {"op":"check","target":{"role":"heading","name":"Welcome"},"expect":"visible"}
+{"op":"check","target":{"role":"cell","name":"Ada"},"expect":"visible"}
 {"op":"check","target":{"text":"Saved"},"expect":"visible"}
 {"op":"check","target":{"text":"Saved"},"expect":"hidden"}
 {"op":"check","target":{"role":"textbox","name":"Email"},"expect":"value","expected":"ada@example.com"}
-{"op":"check","target":{"role":"row","name":"Ada"},"expect":"text","expected":"Ada"}
+{"op":"check","target":{"role":"row","name":"Ada Lovelace"},"expect":"text","expected":"Ada Lovelace"}
 {"op":"check","target":{"role":"row"},"expect":"count","expected":0}
 JSON only. One object for this clause.`;
 
@@ -235,7 +243,20 @@ function parseModelContent(content: unknown): unknown {
 }
 
 function userPrompt(req: ModelRequest): string {
-  return `Clause: ${req.clause ?? ""}\nText: ${req.text ?? ""}\nPage:\n${req.page ?? ""}`;
+  const lines = [
+    `Clause: ${req.clause ?? ""}`,
+    `Text: ${req.text ?? ""}`,
+    "Page:",
+    req.page ?? "",
+  ];
+  if (req.repair) {
+    lines.push(
+      `Previous command: ${JSON.stringify(req.repair.previous)}`,
+      `That command failed: ${req.repair.reason}`,
+      "Return a corrected command for the same clause. Copy the role and full accessible name from the page.",
+    );
+  }
+  return lines.join("\n");
 }
 
 function unwrapStep(value: unknown): unknown {
