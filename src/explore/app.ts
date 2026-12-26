@@ -6,6 +6,16 @@ import { canonicalJson, sha256Bytes } from "../provenance/hash.js";
 import { resolveRegularFileInsideDir } from "../provenance/manifest.js";
 import { exactKeys } from "./contracts.js";
 
+/**
+ * Launch exploration without inheriting provider credentials. Hosted Ubuntu
+ * runners can use installed Chrome's sandbox profile. Never retry unsandboxed.
+ */
+export async function launchExplorationBrowser() {
+  const { chromium } = await import("playwright");
+  const channel = process.env.DEVDONE_EXPLORATION_BROWSER === "chrome" ? "chrome" : undefined;
+  return chromium.launch({ env: {}, chromiumSandbox: true, channel });
+}
+
 const entry = "https://app.devdone.invalid/";
 const types = new Map([
   [".html", "text/html; charset=utf-8"], [".js", "text/javascript"], [".mjs", "text/javascript"],
@@ -132,6 +142,21 @@ export async function snapshotApp(directory: string, policy: AppPolicy): Promise
  * sockets and downloads. A policy violation invalidates further observations.
  */
 export async function openFixture(context: BrowserContext, fixture: Fixture, fail: () => void) {
+  // Install before the initial document, including the about:blank document
+  // used by setContent. Peer connections can send traffic outside HTTP routing.
+  await context.exposeFunction("__devdoneBlocked", fail);
+  await context.addInitScript(() => {
+    const blocked = (window as unknown as { __devdoneBlocked: () => void }).__devdoneBlocked;
+    for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) {
+      Object.defineProperty(window, name, {
+        configurable: false, writable: false,
+        value: function disabledNetworkAPI() {
+          blocked();
+          throw new DOMException("Network API disabled in exploration", "NotAllowedError");
+        },
+      });
+    }
+  });
   const page = await context.newPage();
   context.on("page", extra => { fail(); void extra.close().catch(() => {}); });
   page.on("pageerror", fail);
@@ -142,7 +167,6 @@ export async function openFixture(context: BrowserContext, fixture: Fixture, fai
   if (typeof fixture === "string") {
     await page.setContent(fixture);
   } else {
-    await page.exposeFunction("__devdoneBlocked", fail);
     await page.addInitScript(() => {
       const blocked = (window as unknown as { __devdoneBlocked: () => void }).__devdoneBlocked;
       document.addEventListener("securitypolicyviolation", () => blocked());

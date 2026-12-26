@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { allocateExploration } from "../output.js";
 import { readGitProvenance } from "../provenance/git.js";
 import { isSha256Hex } from "../provenance/hash.js";
-import { buildDigest, snapshotApp } from "./app.js";
+import { buildDigest, launchExplorationBrowser, snapshotApp } from "./app.js";
 import { prepareScript, reconstruct, toolDigest, writeBundle, type Script } from "./bundle.js";
 import { checkExploration } from "./read-bundle.js";
 import { renderReport } from "./report.js";
@@ -111,9 +111,7 @@ export async function explorationCommand(command: string, args: string[]): Promi
     const html = url ? await fetchFixture(url) : await snapshotApp(v["app-dir"]!, script.app!);
     if (v["build-digest"] && buildDigest(html) !== v["build-digest"]) throw new InvocationError("Build digest mismatch.");
     phase = "browser";
-    const { chromium } = await import("playwright");
-    // Never inherit the caller's model, GitHub or cloud credentials in the browser process.
-    const browser = await chromium.launch({ env: {}, chromiumSandbox: true });
+    const browser = await launchExplorationBrowser();
     let events;
     try {
       events = await runScripted(browser, contract, html, proposals);

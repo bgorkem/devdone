@@ -56,6 +56,9 @@ jobs:
           npm run build
 
       - name: CLI and Finance Tracker regression tests (not issue verification)
+        # Hosted Ubuntu permits sandboxed Chrome at its installed path.
+        env:
+          DEVDONE_EXPLORATION_BROWSER: chrome
         run: node --test test/*.test.mjs test/finance/*.test.mjs
 
       - name: Serve the production build

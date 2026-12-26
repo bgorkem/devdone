@@ -4,8 +4,7 @@ import { link, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { chromium } from "playwright";
-import { snapshotApp } from "../dist/explore/app.js";
+import { buildDigest, launchExplorationBrowser, snapshotApp } from "../dist/explore/app.js";
 import { compile } from "../dist/explore/contracts.js";
 import { evaluate } from "../dist/explore/evaluate.js";
 import { runScripted } from "../dist/explore/tools.js";
@@ -21,7 +20,7 @@ const code = `
 `;
 const state = { kind: "text", name: "State", expected: "Ready" };
 let browser;
-before(async () => { browser = await chromium.launch({ env: {}, chromiumSandbox: true }); });
+before(async () => { browser = await launchExplorationBrowser(); });
 after(async () => { await browser?.close(); });
 
 /** Construct a disposable public build with a module dependency and separate stylesheet. */
@@ -43,7 +42,7 @@ async function read(app, predicate = state) {
     claims: [{ id: "initial", mandatory: ["observed"] }],
   });
   const events = await runScripted(browser, contract, app, []);
-  assert.equal(events[0].payload.build, app.digest);
+  assert.equal(events[0].payload.build, buildDigest(app));
   assert.equal(browser.contexts().length, 0);
   return evaluate(contract, events);
 }
@@ -104,6 +103,9 @@ test("policy violations prevent support and no browser request reaches a listeni
   const host = "127.0.0.1:" + server.address().port;
   for (const attempt of [
     `fetch("http://${host}/").catch(() => {})`,
+    'try { new RTCPeerConnection().close() } catch {}',
+    'try { new webkitRTCPeerConnection().close() } catch {}',
+    'try { new WebTransport("https://127.0.0.1:1/") } catch {}',
     `new WebSocket("ws://${host}/")`,
     `window.open("http://${host}/")`,
     'navigator.serviceWorker.register("/app.js").catch(() => {})',
@@ -117,4 +119,12 @@ test("policy violations prevent support and no browser request reaches a listeni
     assert.equal(report.claims[0].disposition, "error", attempt);
   }
   assert.equal(connections, 0);
+});
+
+test("inline fixtures cannot silently use peer connections or WebTransport", async () => {
+  const fixture = main.replace("<main>", '<main data-ready="true">').replace("Pending", "Ready");
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) {
+    const result = await read(fixture + `<script>try { new window["${name}"]() } catch {}</script>`);
+    assert.equal(result.claims[0].disposition, "error", name);
+  }
 });
