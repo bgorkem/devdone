@@ -69,9 +69,10 @@ const HELP = `devdone ${VERSION} — prove a PR meets its acceptance criteria
 
 Usage:
   devdone explore (--file <path> | --spec <file-or-dir>) --plan <reviewed.json>
-                  --url <loopback-url> [--out <parent>] [--json]
+                  (--app-dir <build> | --url <loopback-url>) [--build-digest <sha256>]
+                  [--out <parent>] [--json]
   devdone check-exploration <run-dir> [--file <path> | --spec <file-or-dir>]
-                  [--commit <sha>] [--digest <sha256>] [--json]
+                  [--commit <sha>] [--digest <sha256>] [--build-digest <sha256>] [--json]
   devdone parse  (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr <n>)
                  [--format <auto|gwt|ears|spec-kit>] [--repo <owner/name>]
   devdone verify (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr <n>) --url <app>
@@ -90,7 +91,7 @@ Usage:
   devdone --help | --version
 
 Commands:
-  explore   Run a reviewed plan on trusted self-contained synthetic HTML.
+  explore   Run a reviewed plan on a trusted static build or self-contained HTML.
             Advisory only. Creates a private run under .devdone/exploration.
   check-exploration
             Recompute advisory findings offline. Use --digest for external trust.

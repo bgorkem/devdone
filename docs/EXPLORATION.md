@@ -1,8 +1,46 @@
 # Advisory exploration
 
-Use `explore` to run a reviewed plan against a trusted, self-contained HTML fixture. Use `check-exploration` to replay the resulting evidence without Chromium, the original app, a provider or a network connection. Both commands work without model credentials.
+Use `explore` to run a reviewed plan against a reviewed static app build or a trusted, self-contained HTML fixture. Use `check-exploration` to replay the resulting evidence without Chromium, the original app, a provider or a network connection. Both commands work without model credentials.
 
-## Try the example
+## Run a built React app
+
+Use `--app-dir` for a production build with separate assets. The CLI reads the public build directory directly. No preview server, development server, model key or backend is needed. Build only code you trust in an environment without secrets.
+
+From a checkout with DevDone and Playwright Chromium installed, try the [Finance Tracker plan](examples/static-app/plan.json).
+
+```sh
+npm run build
+npm ci --prefix reference/finance-tracker
+npm run build --prefix reference/finance-tracker
+node dist/cli.js explore \
+  --spec docs/examples/static-app \
+  --plan docs/examples/static-app/plan.json \
+  --app-dir reference/finance-tracker/dist
+```
+
+The example starts with an empty list, fills Amount and Category, submits once and checks both the row count and the label of the new expense. No source changes to the React app are required.
+
+### Review the fixture policy
+
+A plan for `--app-dir` includes a top-level `app` object.
+
+```json
+{
+  "ready": { "role": "heading", "name": "Finance Tracker" },
+  "completeTable": true
+}
+```
+
+Choose a unique, visible heading, button or textbox in the main region that indicates the app is ready at every checkpoint. A busy region or an explicit negative readiness marker still prevents measurement. Only set `completeTable` to true after checking that one native table renders the complete dataset. Keep it false for virtualized or paginated results. Missing, hidden or ambiguous tables cannot establish zero rows. A reviewed, empty table with a rendered body and positive width may have zero height.
+
+### Build identity and isolation
+
+- DevDone snapshots the build in memory and hashes relative paths and file contents, including unused assets. Pass a previously trusted `--build-digest` to reject a different build before launch. The same flag on `check-exploration` compares the recorded build identity offline. Use `--digest` separately to pin the complete evidence manifest.
+- Supply a dedicated public directory with a root `index.html`, JS modules, CSS, fonts and images. Use simple filenames with letters, digits, periods, hyphens and underscores. Hidden files, links, additional HTML pages, unsupported extensions and source maps are rejected. Limits are 512 entries, eight nested directories, 8 MiB per file and 32 MiB total.
+- Chromium runs with sandboxing requested and an empty inherited environment. Each attempt uses a fresh offline context with a synthetic HTTPS origin. Only the initial document and static GET requests for captured assets are served. No cookies or storage from a personal browser are used. Network APIs, secondary navigation, popups, frames, downloads and service workers are unsupported. An observed policy violation stops the run.
+- Use reviewed builds with synthetic data. These browser controls do not provide host-level isolation for hostile code. Run untrusted builds only in a separately isolated disposable environment with network denial and no secrets. The CLI does not install dependencies or execute project build scripts.
+
+## Try the single-document example
 
 From a built checkout with Playwright Chromium installed, serve the [example](examples/explore/index.html) in one terminal.
 
@@ -34,7 +72,7 @@ node dist/cli.js check-exploration "<run-directory>" \
 - Choose exactly one `--file` or `--spec` for capture. A spec directory resolves to `spec.md`. UTF-8 prose up to 64 KiB works without the legacy parser.
 - Supply a trusted [plan file](examples/explore/plan.json) of at most 128 KiB. This scripted pilot uses no model. Review the proposed checks and the separate list of permitted actions. Pin the exact source bytes with `shasum -a 256 path/to/spec.md`. Changes to whitespace or line endings require a new pin and review of the line citations.
 - Plans start with observations. Later stages each name one action and the facts required to dispatch it. A claim lists the observations that must hold. Cite a unique quote on a one-based source line for each claim. Uncited passages stay visible. A citation alone cannot establish that the plan captured the intended meaning.
-- The CLI fetches one HTML document up to 2 MiB over loopback HTTP(S). Redirects, credentials, queries and fragments are rejected. Chromium loads that document offline. Use inline scripts and styles. Apps that fetch assets or data at runtime need a different fixture. The page must expose a single main region with `data-ready="true"`. Table reads require a complete native table with `data-complete="true"`.
+- With `--url` instead of `--app-dir`, omit the plan’s `app` field. The CLI fetches one HTML document up to 2 MiB over loopback HTTP(S). Redirects, credentials, queries and fragments are rejected. Chromium loads that document offline. Use inline scripts and styles. Apps that fetch assets or data at runtime need a different fixture. The page must expose a single main region with `data-ready="true"`. Table reads require a complete native table with `data-complete="true"`.
 - Use public synthetic inputs only. The bundle contains source text, plan literals, actions and measured values. It omits the URL, HTML, browser snapshots, screenshots and video. Offline mode does not make untrusted scripts safe.
 - Each run gets a private child of `--out` (default `.devdone/exploration`). Use a trusted parent without symlinks. An interrupted run can leave a partial directory. Only runs with a valid manifest and consistent replay are usable.
 
@@ -49,4 +87,4 @@ Add `--json` to either command for one machine-readable result. Inspect `executi
 
 Each run contains a canonical `exploration.json` document, a separate per-claim `ledger.jsonl` and a `manifest.json` hashing both files. The manifest digest covers its exact bytes. Keep that digest in an independent trusted location. The exploration ledger is separate from legacy metrics.
 
-The reader checks the file set and hashes, rebuilds the plan and citations, replays events and compares the report and ledger. Pass `--file` or `--spec` to compare the original source. Optional `--commit` checks the recorded working-directory Git revision, which can differ from the served build. The HTML has a separate build digest. A locally consistent bundle remains `unanchored` unless a supplied `--digest` matches. Trust depends on the origin of that pin.
+The reader checks the file set and hashes, rebuilds the plan and citations, replays events and compares the report and ledger. Pass `--file` or `--spec` to compare the original source. Optional `--commit` checks the recorded working-directory Git revision, which can differ from the served build. The input HTML or static snapshot has a separate build digest. A locally consistent bundle remains `unanchored` unless a supplied `--digest` matches. Trust depends on the origin of that pin.
