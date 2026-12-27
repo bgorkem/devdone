@@ -71,3 +71,5 @@ The runner limits requests to 40 and signals cancellation at five minutes. Each 
 For development run `npm run typecheck`, `npm test` and `npm run scenarios`. See [testing instructions](https://github.com/bgorkem/devdone/blob/main/scenarios/README.md) for the optional seven-build FX comparison.
 
 [MIT license](LICENSE)
+
+See the [0.2.0 live baseline](docs/benchmark-v0.2.0.md) for results, costs and scoring limitations.
