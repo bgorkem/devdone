@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtemp, readFile, writeFile, symlink, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createModel } from "../dist/model.js";
+import { investigate } from "../dist/agent.js";
+import { launchBrowser, openFixture, snapshotApp } from "../dist/app.js";
+import { observe, perform } from "../dist/tools.js";
+
+const env = { DEVDONE_MODEL_API_KEY: "local", DEVDONE_MODEL: "mock", DEVDONE_MODEL_BASE_URL: "http://127.0.0.1:1",
+  DEVDONE_EXPLORE_USD_PER_MILLION: "5", DEVDONE_EXPLORE_MAX_CENTS: "100" };
+
+/** Create a private fixture and evidence directory with cleanup scoped to the test. */
+async function temporary(t) {
+  const dir = await mkdtemp(path.join(tmpdir(), "devdone-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test("reject unsafe providers, trivial budgets and malformed limits before dispatch", async () => {
+  assert.throws(() => createModel({ ...env, DEVDONE_MODEL_API_KEY: "real" }));
+  assert.throws(() => createModel({ ...env, DEVDONE_MODEL_BUDGET_TOKENS: "-1" }));
+  const model = createModel({ ...env, DEVDONE_EXPLORE_MAX_CENTS: "1" });
+  await assert.rejects(model.ask([], AbortSignal.timeout(1000)), /Budget/);
+  assert.equal(model.usage.requests, 0);
+});
+
+test("provider errors retain their reservation and do not expose HTTP response bodies", async t => {
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    assert.equal(options.redirect, "error");
+    return new Response("sensitive", { status: 429 });
+  });
+  const model = createModel(env);
+  await assert.rejects(model.ask([], AbortSignal.timeout(1000)), e => e.message === "Provider HTTP 429");
+  assert.equal(model.usage.unknown, 1);
+  assert.ok(model.usage.chargedTokens > 4096);
+  assert.equal(model.usage.estimatedMicroUsd, model.usage.chargedTokens * 5);
+});
+
+test("static snapshots reject links and private build files", async t => {
+  const dir = await temporary(t);
+  await symlink("absent", path.join(dir, "index.html"));
+  await assert.rejects(snapshotApp(dir));
+  const second = await temporary(t);
+  await writeFile(path.join(second, ".env"), "hidden");
+  await assert.rejects(snapshotApp(second));
+});
+
+test("one conversation preserves raw prose and corrects fabricated evidence without dispatching writes", async t => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ offline: true, serviceWorkers: "block" });
+  const page = await openFixture(context, await snapshotApp("scenarios/cards"), assert.fail);
+  const dir = await temporary(t);
+  const trace = { observations: [], actions: [], browserMs: 0 };
+  const spec = "An unstructured note about a shelf.";
+  let calls = 0;
+  const model = { async ask(messages) {
+    calls++;
+    assert.ok(messages[1].content.includes(spec));
+    assert.equal(messages.length, 1 + calls * 2);
+    if (calls === 1) return JSON.stringify({ tool: "screenshot" });
+    assert.ok(Array.isArray(messages[4].content));
+    return JSON.stringify({ tool: "finish", findings: [{ line: 1, requirement: "Shelf", expected: "Books",
+      observed: "Two books", verdict: "pass", evidence: [calls === 2 ? 99 : 1] }] });
+  } };
+  const findings = await investigate(page, spec, model, trace, dir, AbortSignal.timeout(10000));
+  assert.equal(calls, 3);
+  assert.deepEqual(findings[0].evidence, [1]);
+  assert.equal(trace.actions.length, 1);
+  assert.ok((await readFile(path.join(dir,"1.jpg"))).length > 100);
+  const snapshot = await observe(page);
+  for (const ref of ["#target", "e99999", "e1 >> button"]) {
+    assert.match(await perform(page, { tool: "click", ref }, snapshot), /No action/);
+  }
+});
+
+test("an attempted connection outside the static build triggers isolation failure", async t => {
+  const dir = await temporary(t);
+  await writeFile(path.join(dir, "index.html"), '<script>fetch("https://example.invalid").catch(()=>{})</script>');
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ offline: true, serviceWorkers: "block" });
+  const blocked = new AbortController();
+  await openFixture(context, await snapshotApp(dir), () => blocked.abort());
+  if (!blocked.signal.aborted) await new Promise((resolve, reject) => {
+    const timer = setTimeout(reject, 3000);
+    blocked.signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+  assert.ok(blocked.signal.aborted);
+});

@@ -1,7 +1,7 @@
 {
   "name": "devdone",
   "version": "0.1.1",
-  "description": "Verify acceptance criteria (Given/When/Then, EARS, Spec Kit) in a real browser, with diff triage, tamper-evident provenance bundles, context isolation, and factory metrics.",
+  "description": "An autonomous Playwright agent that checks a static app against a raw specification.",
   "type": "module",
   "license": "MIT",
   "author": "Bulent Gorkem",
@@ -17,11 +17,12 @@
     "devdone": "./dist/cli.js"
   },
   "files": [
-    "dist",
-    "templates",
-    "docs",
-    "README.md",
-    "LICENSE"
+    "dist/cli.js",
+    "dist/agent.js",
+    "dist/app.js",
+    "dist/model.js",
+    "dist/tools.js",
+    "README.md"
   ],
   "engines": {
     "node": ">=20"
@@ -30,28 +31,16 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
-    "test:e2e": "npm run build && node scripts/e2e-finance.mjs",
-    "devdone": "npm run build && node dist/cli.js",
-    "mock": "npm run build && node dist/cli.js verify --file mock/criteria.md --url mock/index.html --out .devdone/mock",
+    "scenarios": "npm run build && node scenarios/run.mjs",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
-    "acceptance-criteria",
-    "given-when-then",
-    "ears",
-    "spec-kit",
     "playwright",
-    "github",
-    "pull-request",
-    "verification",
-    "diff-triage",
-    "provenance",
-    "context-isolation",
-    "factory-metrics",
-    "cli"
+    "testing",
+    "agent"
   ],
   "dependencies": {
-    "playwright": "^1.57.0"
+    "playwright": "1.66.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
