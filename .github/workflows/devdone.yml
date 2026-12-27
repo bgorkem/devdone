@@ -6,6 +6,8 @@ permissions:
   contents: read
 jobs:
   verify:
+    name: Build and internal tests
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
@@ -21,7 +23,30 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm ci --prefix scenarios/finance-tracker
-      - run: npm run build --prefix scenarios/finance-tracker
-      - run: npm run scenarios
       - run: npm pack --dry-run
+
+  live:
+    name: Cards with GPT-5.4 and GPT-5.5
+    # A skipped prerequisite skips this job too.
+    needs: verify
+    if: >-
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Run live comparison
+        env:
+          DEVDONE_MODEL_API_KEY: ${{ secrets.DEVDONE_MODEL_API_KEY }}
+          DEVDONE_EXPLORE_MAX_CENTS: "25"
+          DEVDONE_EXPLORATION_BROWSER: chrome
+        run: node scenarios/compare.mjs --cards

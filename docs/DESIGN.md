@@ -1,4 +1,8 @@
-# Phase 6 · Autonomous UI verification
+# How DevDone verifies a specification
+
+[DevDone](../README.md) · [Run the examples](../scenarios/README.md) · [Live results](benchmark-v0.2.0.md)
+
+This document describes the Phase 6 design shipped in 0.2.0.
 
 ## Why change the design?
 
@@ -55,9 +59,9 @@ The complete history makes previous states available for comparison and increase
 
 ## How to evaluate the experiment
 
-Use the [same scenario entry point](../scenarios/README.md) for offline plumbing checks and live trials. Compare healthy cases, detected defects, false passes, false failures and unclear results by requirement. Review citations manually. Record model ID, build and spec hashes, elapsed time, model time, browser interaction and observation time, requests, input and output tokens, unknown usage and estimated cost. Browser and model times exclude some setup and file work.
+Use the [scenario guide](../scenarios/README.md) to run Cards, Finance Tracker and FX Watchlist. Each app has one original build. The [FX builder](../scenarios/fx/build.mjs) also produces six builds with one deliberate defect each. Compare results on the three original builds, detected defects, false passes, false failures and unclear results by requirement. Review citations manually. Record model ID, build and spec hashes, elapsed time, model time, browser interaction and observation time, requests, input and output tokens, unknown usage and estimated cost. Browser and model times exclude some setup and file work.
 
-Repeat live runs before drawing conclusions about reliability. Scripted runs establish that the harness can observe a fault. They provide no estimate of model accuracy. Introduce specialized readers or stricter rules only when a measured failure justifies the added complexity.
+Repeat live runs before drawing conclusions about reliability. The [comparison](../scenarios/compare.mjs) uses real models. The [internal tests](../test/agent.test.mjs) isolate individual behaviors with small mock responses and do not measure model accuracy. Introduce specialized readers or stricter rules only when a measured failure justifies the added complexity.
 
 ## Where to read the code
 

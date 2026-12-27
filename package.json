@@ -31,7 +31,6 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
-    "scenarios": "npm run build && node scenarios/run.mjs",
     "prepublishOnly": "npm run build",
     "compare": "npm run build && node scenarios/compare.mjs"
   },
