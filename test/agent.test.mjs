@@ -132,3 +132,28 @@ test("CLI rejects linked output ancestors and preserves original UTF-8 bytes", a
   assert.equal(source, createHash("sha256").update(original).digest("hex"));
   assert.equal(JSON.parse(await readFile(path.join(dir, "report.json"), "utf8")).spec, original);
 });
+
+test("a blank line cannot be cited and unclear work can resume once without renumbering evidence", async t => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await openFixture(await browser.newContext({ offline: true }), await snapshotApp("scenarios/cards"), assert.fail);
+  const trace = { observations: [], actions: [], browserMs: 0 };
+  let turns = 0;
+  const model = { async ask(messages) {
+    turns++;
+    assert.deepEqual(JSON.parse(messages[1].content).specification, [[1,"Books"],[null,""],[3,"Check shelf"],[null,""]]);
+    if (turns === 2) assert.match(messages.at(-1).content, /Valid IDs: 1, 3$/);
+    if (turns === 3) {
+      assert.match(messages.at(-1).content, /browser session is still open/);
+      return JSON.stringify({ tool: "reload" });
+    }
+    assert.ok(turns <= 4);
+    const finding = { line: 3, requirement: "Shelf", expected: "Books", observed: "Ambiguous",
+      verdict: "unclear", evidence: [turns === 4 ? 2 : 1] };
+    return JSON.stringify({ tool: "finish", findings: [finding, { ...finding, line: turns === 1 ? 4 : 3 }] });
+  } };
+  const result = await investigate(page, "Books\n\nCheck shelf\n", model, trace, await temporary(t), AbortSignal.timeout(10000));
+  assert.equal(turns, 4);
+  assert.equal(trace.observations.length, 2);
+  assert.deepEqual(result.map(item => item.verdict), ["unclear", "unclear"]);
+});

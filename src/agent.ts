@@ -20,7 +20,9 @@ inspect reads text at ref.
 observe, screenshot, reload and wait need no ref. scroll takes value up or down.
 When done return {"tool":"finish","findings":[{"line":1,"requirement":"...","expected":"...",
 "observed":"...","verdict":"pass","evidence":[1,2]}]}. Cover every requirement, citing the original
-one-based line and observation numbers. Use pass, fail or unclear. Mark ambiguous or untested items unclear.
+source line ID and observation numbers. Reuse a line ID for multiple findings about the same text.
+Never use the finding position as a source ID. Use pass, fail or unclear. If a safe check is still possible,
+request its next tool now. Reserve unclear for ambiguous evidence or a concrete blocker.
 Report what you actually saw. Explain assumptions. Never use a counter alone to establish collection contents.`;
 
 /** Summary for one requirement. Evidence numbers point to runner-owned observations. */
@@ -37,7 +39,9 @@ function findings(items: unknown, lines: string[], count: number): Finding[] | s
     const prefix = "findings[" + index + "] ";
     const { line, requirement, expected, observed, verdict, evidence } = item ?? {};
     if (!Number.isInteger(line) || !lines[line - 1]?.trim())
-      return prefix + "line must be a nonblank specification line number from 1 to " + lines.length;
+      return prefix + "line must cite a numbered source line. Reuse IDs for related findings. " +
+        (lines.length <= 100 ? "Valid IDs: " + lines.flatMap((text, i) => text.trim() ? [i + 1] : []).join(", ")
+          : "Use the supplied source IDs only.");
     for (const [key, value] of Object.entries({ requirement, expected, observed })) {
       if (typeof value !== "string" || !value.trim()) return prefix + key + " must be a nonempty string";
     }
@@ -66,8 +70,9 @@ export async function investigate(page: Page, spec: string, model: ReturnType<ty
   trace: Trace, dir: string, signal: AbortSignal) {
   const lines = spec.split(/\r?\n/);
   const history: Message[] = [{ role: "system", content: instructions },
-    { role: "user", content: JSON.stringify({ specification: lines.map((text,i) => [i+1,text]) }) }];
+    { role: "user", content: JSON.stringify({ specification: lines.map((text,i) => [text.trim() ? i+1 : null, text]) }) }];
   let corrections = 0;
+  let reconsidered = false;
   let result = "Initial page";
   let image = false;
   let observing = performance.now();
@@ -94,7 +99,15 @@ export async function investigate(page: Page, spec: string, model: ReturnType<ty
       try { decision = JSON.parse(reply); } catch { throw new Stop("Invalid model JSON"); }
       if (decision?.tool !== "finish") break;
       const checked = findings(decision.findings, lines, id);
-      if (typeof checked !== "string") return checked;
+      if (typeof checked !== "string") {
+        if (reconsidered || !checked.some(item => item.verdict === "unclear")) return checked;
+        // Ask once across the whole run. The agent can confirm a genuine blocker without taking action.
+        reconsidered = true;
+        history.push({ role: "user", content: "The browser session is still open. Review the unclear findings. " +
+          "If a safe check remains, request its next tool now and continue testing. Never repeat an uncertain " +
+          "submission. If blocked, finish with the honest unclear findings and explain the blockers." });
+        continue;
+      }
       if (++corrections > 1) throw new Stop("Invalid findings after correction. " + checked);
       history.push({ role: "user", content: "Correct the finish response. " + checked });
     }

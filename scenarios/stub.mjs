@@ -11,7 +11,9 @@ function choose(snapshot, [tool, name, value]) {
 
 /** Exercise the same HTTP conversation as a real model with reproducible browser journeys. */
 function decide(messages) {
-  const pages = messages.slice(2).filter(m => m.role === "user").map(m => JSON.parse(m.content).snapshot);
+  // Agent follow-ups are plain text and do not advance the browser journey.
+  const pages = messages.slice(2).filter(m => m.role === "user" && m.content.startsWith("{"))
+    .map(m => JSON.parse(m.content).snapshot);
   const first = pages[0];
   const cards = first.includes("Find a title");
   const finance = first.includes("Finance Tracker");
