@@ -22,7 +22,7 @@ test("reject unsafe providers, trivial budgets and malformed limits before dispa
   assert.throws(() => createModel({ ...env, DEVDONE_MODEL_API_KEY: "real" }));
   assert.throws(() => createModel({ ...env, DEVDONE_MODEL_BUDGET_TOKENS: "-1" }));
   const model = createModel({ ...env, DEVDONE_EXPLORE_MAX_CENTS: "1" });
-  await assert.rejects(model.ask([], AbortSignal.timeout(1000)), /Budget/);
+  await assert.rejects(model.ask([], AbortSignal.timeout(1000)), /Budget exhausted.*next request reserves \d+.*effective limit 2000/);
   assert.equal(model.usage.requests, 0);
 });
 
@@ -67,6 +67,17 @@ test("one conversation preserves raw prose and corrects fabricated evidence with
   } };
   const findings = await investigate(page, spec, model, trace, dir, AbortSignal.timeout(10000));
   assert.equal(calls, 3);
+  assert.equal(trace.observations.length, 2);
+  let attempts = 0;
+  const invalid = { async ask(messages) {
+    if (++attempts === 2) assert.match(messages.at(-1).content, /findings\[0\] line/);
+    return JSON.stringify({ tool: "finish", findings: [{ line: 99 }] });
+  } };
+  const partial = { observations: [], actions: [], browserMs: 0 };
+  await assert.rejects(investigate(page, spec, invalid, partial, await temporary(t), AbortSignal.timeout(5000)),
+    /Invalid findings after correction.*line/);
+  assert.equal(attempts, 2);
+  assert.equal(partial.observations.length, 1);
   assert.deepEqual(findings[0].evidence, [1]);
   assert.equal(trace.actions.length, 1);
   assert.ok((await readFile(path.join(dir,"1.jpg"))).length > 100);

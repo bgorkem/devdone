@@ -19,7 +19,10 @@ async function trial(label, spec, app, expected) {
   const { stdout } = await promisify(execFile)(process.execPath, ["dist/cli.js", "verify", "--spec", spec,
     "--app-dir", app, "--json"], { env, maxBuffer: 1024 * 1024 }).catch(error => error);
   const report = JSON.parse(stdout);
-  if (report.error) throw new Error(report.error + " " + (report.dir ?? ""));
+  if (report.error) {
+    results.push({ label, error: report.error, dir: report.dir, telemetry: report.telemetry, limits: report.limits });
+    throw new Error(label + " stopped. " + report.error + " " + (report.dir ?? ""));
+  }
   const actual = expected.map((_, i) => {
     const values = new Set(report.findings.filter(f => f.line === i+1).map(f => f.verdict));
     return values.size === 1 ? [...values][0] : "unclear";
@@ -43,6 +46,9 @@ try {
         [search ? "fail" : "pass", search ? "unclear" : clear ? "fail" : "pass", add ? "fail" : clear ? "unclear" : "pass"]));
     }
   }
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
 } finally {
   local?.server.close();
   console.log(JSON.stringify({ live: !!live, results }, null, 2));

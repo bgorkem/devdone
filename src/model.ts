@@ -58,7 +58,11 @@ export function createModel(env: NodeJS.ProcessEnv) {
       signal.throwIfAborted();
       const body = { model: name, messages, response_format: { type: "json_object" }, max_completion_tokens: 4096 };
       const reserve = Buffer.byteLength(JSON.stringify(body, (k,v) => k === "image_url" ? " ".repeat(4096) : v)) + 4352;
-      if (usage.requests >= limits.requests || usage.chargedTokens + reserve > limits.tokens) throw new Stop("Budget exhausted");
+      if (usage.requests >= limits.requests) throw new Stop("Request limit reached (" + limits.requests + ")");
+      if (usage.chargedTokens + reserve > limits.tokens)
+        throw new Stop("Budget exhausted. Charged " + usage.chargedTokens + " tokens, next request reserves " +
+          reserve + ", effective limit " + limits.tokens + " (" + cents + " cents at $" + rate +
+          "/million, configured token cap " + tokens + ").");
       const start = performance.now();
       usage.requests++;
       usage.chargedTokens += reserve;

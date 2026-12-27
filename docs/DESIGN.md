@@ -39,7 +39,7 @@ sequenceDiagram
 3. **Choose.** The agent may infer that “Find a pair” implements “Search”. It can inspect text, request an image, scroll, wait or observe again. For an interaction it chooses click, fill, select or press using a current reference. Reload lets it check persistence.
 4. **Act.** The runner checks the reference and target visibility. A stale target yields feedback so the model can reconsider. An uncertain write stops the run to avoid duplicate submissions. A small JSON message carries one decision. There is no precompiled journey.
 5. **Verify.** The agent compares the new state with the requirement and prior observations. It should tolerate equivalent wording while holding the behavior to the spec. A success message is one piece of evidence.
-6. **Report.** The model returns pass, fail or unclear for each requirement, with expected and observed behavior. DevDone checks that cited lines and observations exist. It cannot prove the evidence supports the claim or that every requirement was covered. Invalid citations prompt a correction. Interruptions retain available observations when the runner can write a report.
+6. **Report.** The model returns pass, fail or unclear for each requirement, with expected and observed behavior. DevDone checks that cited lines and observations exist. It cannot prove the evidence supports the claim or that every requirement was covered. An invalid finding gets one correction request per run with a field-specific diagnostic. The correction reuses the existing evidence. A second invalid submission stops the run. Interruptions retain available observations when the runner can write a report.
 
 ## A worked example
 
