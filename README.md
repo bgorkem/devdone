@@ -7,6 +7,7 @@ Give DevDone a written specification and a local static build. One AI agent expl
 | I want to… | Start here |
 | --- | --- |
 | Check my own app | [Install the CLI](#install-the-cli), [configure a provider](#run-a-live-verification) and [read the report](#read-the-result) |
+| Check my app on pull requests | [GitHub Actions tutorial](https://github.com/bgorkem/devdone/blob/main/docs/github-actions.md) · [Working FX demo](https://github.com/bgorkem/devdone-speckit-demo/blob/main/.github/workflows/devdone-gate.yml) |
 | Contribute without an API key | [Run the internal tests](#try-it-locally) |
 | Understand the nine scenarios | [App sources, requirements and expected results](scenarios/README.md) |
 | Compare model performance | [0.2.0 results](docs/benchmark-v0.2.0.md) · [Per-run CSV](docs/benchmark-v0.2.0.csv) |
@@ -97,6 +98,10 @@ The runner limits requests to 40 and signals cancellation at five minutes. Each 
 - `DEVDONE_MODEL_OUTPUT_USD_PER_MILLION`
 
 The runner reserves uncached input and maximum output separately. Missing cache details are priced as uncached input. Check provider billing for actual charges and use provider-side limits for hard spending controls.
+
+## GitHub Actions
+
+Follow the [GitHub Actions tutorial](docs/github-actions.md) to add a PR check to your own app. It includes a copyable workflow, API key setup, spending limits and a walkthrough of the [FX Watchlist run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52158333084).
 
 ## Development
 
