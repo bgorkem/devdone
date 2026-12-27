@@ -1,6 +1,6 @@
 {
   "name": "devdone",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "An autonomous Playwright agent that checks a static app against a raw specification.",
   "type": "module",
   "license": "MIT",

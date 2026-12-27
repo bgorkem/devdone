@@ -2,7 +2,19 @@
 
 Give DevDone a written specification and a local static build. One AI agent explores the UI in Chromium through Playwright and reports what it saw, with screenshots and references to the specification.
 
-**Experimental and advisory.** A model can overlook requirements or misinterpret evidence. Review the trace before relying on a result. Read the [Phase 6 design](docs/DESIGN.md) and [scenario guide](scenarios/README.md).
+**Experimental and advisory.** A model can overlook requirements or misinterpret evidence. Review the trace before relying on a result. Read the [Phase 6 design](https://github.com/bgorkem/devdone/blob/main/docs/DESIGN.md) and [scenario guide](https://github.com/bgorkem/devdone/blob/main/scenarios/README.md).
+
+## Install the CLI
+
+Version 0.2.0 replaces the previous CLI and verification strategies. Use Node.js 22. Install the package in a project and install the matching Playwright browser.
+
+```sh
+npm install --save-dev devdone@0.2.0
+npx playwright install chromium
+npx devdone --help
+```
+
+After configuring the provider below, run `npx devdone verify --spec ./requirements.md --app-dir ./build`. The bundled examples and benchmark scripts require a repository checkout.
 
 ## Try it locally
 
@@ -56,6 +68,6 @@ Each run creates a private run directory under `.devdone/runs` or the supplied o
 
 The runner limits requests to 40 and signals cancellation at five minutes. Each request resends the conversation. A conservative reservation can stop a run before its token ceiling. For separate rates set all three variables DEVDONE_MODEL_INPUT_USD_PER_MILLION, DEVDONE_MODEL_CACHED_INPUT_USD_PER_MILLION and DEVDONE_MODEL_OUTPUT_USD_PER_MILLION. These decimal rates override the fallback. The runner reserves uncached input and maximum output separately. Missing cache details are priced as uncached input. Check provider billing for actual charges and use provider-side limits for hard spending controls.
 
-For development run `npm run typecheck`, `npm test` and `npm run scenarios`. See [testing instructions](scenarios/README.md) for the optional seven-build FX comparison.
+For development run `npm run typecheck`, `npm test` and `npm run scenarios`. See [testing instructions](https://github.com/bgorkem/devdone/blob/main/scenarios/README.md) for the optional seven-build FX comparison.
 
 [MIT license](LICENSE)
