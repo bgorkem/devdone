@@ -1,214 +1,27 @@
 name: DevDone
-
 on:
   pull_request:
     branches: [main]
-
-# contents: write is required by gh-pr-artifact to upload screenshot
-# attachments in Actions. This workflow does not push commits.
 permissions:
-  contents: write
-  pull-requests: write
-
-concurrency:
-  group: devdone-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
+  contents: read
 jobs:
   verify:
-    name: Verify with DevDone
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     env:
-      GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
-      PR: ${{ github.event.pull_request.number }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      PR_URL: ${{ github.event.pull_request.html_url }}
-      # Required for issue verification. Empty when the secret is unset. The CLI never prints it.
-      DEVDONE_MODEL_API_KEY: ${{ secrets.DEVDONE_MODEL_API_KEY }}
-      DEVDONE_MODEL_BASE_URL: ${{ vars.DEVDONE_MODEL_BASE_URL }}
-      DEVDONE_MODEL: ${{ vars.DEVDONE_MODEL }}
-      DEVDONE_MODEL_BUDGET_TOKENS: ${{ vars.DEVDONE_MODEL_BUDGET_TOKENS }}
-      DEVDONE_BUILDER_MODEL: ${{ vars.DEVDONE_BUILDER_MODEL }}
+      DEVDONE_EXPLORATION_BROWSER: chrome
     steps:
-      - name: Check out the pull request
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install and build the CLI
-        run: |
-          npm ci
-          npm run build
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Install and build the finance tracker
-        working-directory: reference/finance-tracker
-        run: |
-          npm ci
-          npm run build
-
-      - name: CLI and Finance Tracker regression tests (not issue verification)
-        # Hosted Ubuntu permits sandboxed Chrome at its installed path.
-        env:
-          DEVDONE_EXPLORATION_BROWSER: chrome
-        run: node --test test/*.test.mjs test/finance/*.test.mjs
-
-      - name: Serve the production build
-        working-directory: reference/finance-tracker
-        run: |
-          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/preview.log 2>&1 &
-          for _ in $(seq 1 30); do
-            if curl -sf -o /dev/null http://127.0.0.1:4173/; then
-              exit 0
-            fi
-            sleep 1
-          done
-          cat /tmp/preview.log
-          exit 1
-
-      - name: Choose criteria and run DevDone
-        id: verify
-        run: |
-          set +e
-          set -o pipefail
-          mode=$(gh pr view "$PR" --repo "$REPO" --json body,closingIssuesReferences | node --input-type=module -e '
-            import { criteriaMode } from "./.github/scripts/devdone-report.mjs";
-            const chunks = [];
-            for await (const chunk of process.stdin) chunks.push(chunk);
-            process.stdout.write(criteriaMode(JSON.parse(Buffer.concat(chunks).toString())));
-          ')
-          echo "criteria=$mode"
-          if [ "$mode" != "pr" ] && [ "$mode" != "file" ]; then
-            echo "Could not decide where the criteria come from."
-            echo "exit_code=1" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$mode" != "pr" ]; then
-            echo "No linked issue. Only reference regressions ran; no acceptance verdict." >> "$GITHUB_STEP_SUMMARY"
-            echo "exit_code=0" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          node dist/cli.js verify --mode gate --pr "$PR" --url http://127.0.0.1:4173 --out .devdone/proof --repo "$REPO" --metrics .devdone/metrics.jsonl --json > /tmp/devdone-verify.json
-          code=$?
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          digest=$(node --input-type=module -e '
-            import { readFileSync } from "node:fs";
-            try {
-              const summary = JSON.parse(readFileSync("/tmp/devdone-verify.json", "utf8"));
-              if (typeof summary.manifestSha256 === "string" && summary.manifestSha256.trim()) {
-                process.stdout.write(summary.manifestSha256.trim());
-              } else {
-                console.error("DevDone verify JSON is missing manifestSha256.");
-                process.exit(1);
-              }
-            } catch {
-              console.error("DevDone verify did not emit JSON.");
-              process.exit(1);
-            }
-          ')
-          if [ -z "$digest" ]; then
-            echo "DevDone verify did not emit JSON with manifestSha256."
-          else
-            echo "digest=$digest" >> "$GITHUB_OUTPUT"
-            echo "Bundle digest: $digest"
-          fi
-          exit 0
-
-      - name: Build the artifact report and the comment
-        if: always() && hashFiles('.devdone/proof/verdict.json') != ''
-        run: node .github/scripts/devdone-report.mjs .devdone/proof/verdict.json .devdone/proof
-
-      - name: Upload the proof bundle
-        if: always() && hashFiles('.devdone/proof/verdict.json') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: devdone-proof
-          path: |
-            .devdone/proof
-            .devdone/metrics.jsonl
-          if-no-files-found: ignore
-          retention-days: 14
-
-      # Independent tamper-check: require the digest captured from verify --json,
-      # not a value re-read from evidence.json after later steps.
-      # GITHUB_SHA is the checked-out merge commit that evidence.json records.
-      - name: Verify the evidence bundle
-        if: always() && hashFiles('.devdone/proof/evidence.json') != ''
-        run: |
-          node dist/cli.js verify-bundle .devdone/proof --commit "$GITHUB_SHA" --digest "${{ steps.verify.outputs.digest }}"
-
-      # Fork pull requests receive a read-only token even when this workflow
-      # requests write. Publishing is limited to pull requests opened from
-      # this repository, so a fork run is red only when DevDone itself fails.
-      - name: Publish the DevDone pull request artifact
-        if: always() && hashFiles('.devdone/proof/artifact.md') != '' && github.event.pull_request.head.repo.full_name == github.repository
-        id: artifact
-        run: |
-          gh extension install github/gh-pr-artifact --force
-          attach=()
-          if [ -s .devdone/proof/attachments.txt ]; then
-            while IFS= read -r shot; do
-              [ -n "$shot" ] && attach+=(--attach "$shot")
-            done < .devdone/proof/attachments.txt
-          fi
-          gh api -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2026-03-10" \
-            "repos/$REPO/pulls/$PR/artifacts?commit_oid=all" > /tmp/devdone-artifacts.json
-          node --input-type=module << 'EOF'
-          import { readFileSync, writeFileSync } from "node:fs";
-          import { priorVersions } from "./.github/scripts/devdone-report.mjs";
-          const arts = JSON.parse(readFileSync("/tmp/devdone-artifacts.json", "utf8"));
-          const prior = priorVersions(arts);
-          prior.forEach((art, index) => {
-            writeFileSync(`/tmp/devdone-prior-${index}.md`, art.body);
-            writeFileSync(`/tmp/devdone-prior-${index}.commit`, art.commit_oid);
-          });
-          writeFileSync("/tmp/devdone-prior-count", String(prior.length));
-          EOF
-          count=$(cat /tmp/devdone-prior-count)
-          echo "replaying $count earlier report(s) as DevDone versions"
-          i=0
-          while [ "$i" -lt "$count" ]; do
-            gh pr-artifact publish "$PR_URL" --repo "$REPO" \
-              --name "DevDone" \
-              --body-file "/tmp/devdone-prior-$i.md" \
-              --commit "$(cat "/tmp/devdone-prior-$i.commit")"
-            i=$((i + 1))
-          done
-          gh pr-artifact publish "$PR_URL" \
-            --repo "$REPO" \
-            --name "DevDone" \
-            --body-file .devdone/proof/artifact.md \
-            --commit "$HEAD_SHA" \
-            "${attach[@]}"
-
-      - name: Update the pull request comment
-        if: always() && hashFiles('.devdone/proof/comment.md') != '' && github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          jq -Rs '{body: .}' .devdone/proof/comment.md > /tmp/devdone-comment.json
-          existing=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[] | select(.body | contains("<!-- devdone-result -->")) | .id' | head -n 1)
-          if [ -n "$existing" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$existing" --input /tmp/devdone-comment.json
-          else
-            gh api -X POST "repos/$REPO/issues/$PR/comments" --input /tmp/devdone-comment.json
-          fi
-
-      - name: Note fork runs cannot publish
-        if: always() && github.event.pull_request.head.repo.full_name != github.repository
-        run: echo "Fork pull request. The proof zip is the devdone-proof workflow artifact. No pull request artifact or comment was published."
-
-      - name: Report the DevDone exit code
-        if: always()
-        run: |
-          code="${{ steps.verify.outputs.exit_code }}"
-          echo "DevDone exit code: ${code:-missing}"
-          if [ "$code" != "0" ]; then
-            exit 1
-          fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm ci --prefix scenarios/finance-tracker
+      - run: npm run build --prefix scenarios/finance-tracker
+      - run: npm run scenarios
+      - run: npm pack --dry-run

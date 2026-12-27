@@ -1,103 +1,64 @@
-# DevDone architecture design
+# Phase 6 · Autonomous UI verification
 
-**Status: implemented.** The three layers below are in the CLI and the GitHub Actions job. The decisions in section 4 are the ones this implementation uses.
+## Why change the design?
 
-`README.md` is the operator guide, including how to set the model variables. `docs/ROADMAP.md` is the working plan. This file is the design spec.
+A watchlist requirement says “Add NZD/USD to G10.” A human tester would look for a way to add a pair, open the form and discover how the group selector works. Before opening that form, even the name of its submit button is a guess.
 
-## 1. Three-layer architecture
+The earlier planner had to commit to actions in advance. In a live trial, the provider returned HTTP 200 and a plan that passed the response schema. DevDone stopped at the first add action because it could not match the authorized operation, accessible name and value. That error told us about the agreement between the planner and validator. It told us nothing about whether a user could add a pair.
 
-Three layers, top to bottom. Only the bottom layer touches the page.
+Phase 6 moves the decision about the next interaction to the point where the UI is visible. The experiment asks whether one model can navigate unfamiliar layouts and distinguish a working feature from convincing but incomplete feedback. Earlier strategies remain in Git history. There is no fallback planner or compatibility mode.
 
-### CI pipeline
+## One command, several decisions
 
-A GitHub Actions job runs after the app under test is built. It starts that build, passes the acceptance criteria to DevDone, and publishes the verdict (pull request artifact and comment, as today).
+The user supplies the app and the original specification once. Each model turn uses the same conversation. Playwright runs locally and returns new evidence before the next decision.
 
-The model API key is a required repository secret. The job exposes it as an environment variable. It is not passed as a CLI argument, and it is not written into the repo, the logs, the artifact, or the comment.
-
-### Agent layer
-
-The agent proves each criterion with `agent.prove`. The model translates the clause into one command and names the element. The agent does not assume a domain and does not translate the sentence itself. It runs that command through the browser session.
-
-### Deterministic CLI
-
-The CLI is the only layer that acts on the page. Model output goes through one browser session (`src/browser.ts`). Verification is read-only. Then cannot perform an action.
-
-The session can:
-
-- find the element the model named, by role and accessible name or by exact text
-- fill, click, or select that one element
-- read visible, hidden, text, value, or count for that element
-- reload the page
-
-Pass, fail, and any gap (unmapped step, ambiguous control, model refusal) flow back to the CI job.
-
-```text
-acceptance criteria text
-        |
-        v
-   agent layer  --LLM names the element-->  one command
-        |
-        v
-   browser session  --reload/click/fill/select/check-->  app under test
-        |
-        v
-   pass / fail / discovered gaps
-        |
-        v
-   CI job (artifact + comment)
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant R as DevDone
+    participant B as Chromium via Playwright
+    participant M as Model
+    U->>R: Raw spec and build directory
+    R->>B: Load isolated local build
+    B-->>R: Initial snapshot and screenshot
+    loop Until findings or a stop condition
+        R->>M: Line-numbered spec, history and current observation
+        M-->>R: One tool request or final findings
+        alt Browser request
+            R->>B: Execute bounded interaction
+            B-->>R: Result and fresh page evidence
+        else Final findings
+            R->>R: Check line and evidence references
+        end
+    end
+    R-->>U: Report, screenshots and usage
 ```
 
-## 2. Agent layer
+1. **Read.** The CLI reads the text and fingerprints both inputs. It preserves headings, examples and prose. Line numbers provide citations. The model maintains a working checklist and can revise its route as it learns.
+2. **Observe.** A fresh browser context loads a snapshot of the build at a synthetic HTTPS origin. The agent receives the accessibility tree with roles, names, values and element references. Each observation also saves a viewport JPEG locally.
+3. **Choose.** The agent may infer that “Find a pair” implements “Search”. It can inspect text, request an image, scroll, wait or observe again. For an interaction it chooses click, fill, select or press using a current reference. Reload lets it check persistence.
+4. **Act.** The runner checks the reference and target visibility. A stale target yields feedback so the model can reconsider. An uncertain write stops the run to avoid duplicate submissions. A small JSON message carries one decision. There is no precompiled journey.
+5. **Verify.** The agent compares the new state with the requirement and prior observations. It should tolerate equivalent wording while holding the behavior to the spec. A success message is one piece of evidence.
+6. **Report.** The model returns pass, fail or unclear for each requirement, with expected and observed behavior. DevDone checks that cited lines and observations exist. It cannot prove the evidence supports the claim or that every requirement was covered. Blank lines retain their place without a citation ID. Several findings can cite the same line. On the first proposed report containing unclear findings, the agent gets one opportunity to continue safe checks or confirm the blockers. This can cost an additional model request even when the result remains unclear. An invalid finding gets one correction request per run with a field-specific diagnostic. The correction reuses the existing evidence. A second invalid submission stops the run. Interruptions retain available observations when the runner can write a report.
 
-### Calling the model
+## A worked example
 
-The agent calls one chat-completions style HTTP API. The key comes from `DEVDONE_MODEL_API_KEY`, supplied by CI or by a local shell. The key is required. `DEVDONE_MODEL_BASE_URL` defaults to `https://api.openai.com/v1`. `DEVDONE_MODEL` defaults to `gpt-4o-mini`. The request contains the step text, the clause, and the current page. The response is JSON matching the command schema below. The raw key is never logged. The CLI reads these values from the environment. It does not take the key as an argument and does not read `.env`.
+Suppose the initial board contains five pairs. The agent fills the search field with EUR/USD. The status changes to “1 of 5”, while all five pairs remain visible. The search should **fail**. The agent must inspect the actual results, whether they appear in a table, list or cards. If it cannot establish which items are present, **unclear** is the honest answer.
 
-Then is sent to the model. The model must return a check. The CLI performs that check on the named element.
+Now consider clearing the filter. Seeing all five pairs after clicking Clear proves little if the list never narrowed. A convincing **pass** needs evidence of the narrowed state, the restored items and the empty query. The scenario harness scores these dependencies outside the agent.
 
-### Structured step format
+## Boundaries and trade-offs
 
-One clause is one command:
+The model owns interpretation and navigation. TypeScript owns browser permissions, tool dispatch, budgets and evidence files. The page gets an offline sandboxed context, restricted resources and no provider key. The model sees page content as untrusted data. Prompt instructions alone cannot prevent a misleading page from influencing a verdict. Use trusted builds and synthetic inputs.
 
-```json
-{
-  "op": "fill",
-  "target": { "role": "textbox", "name": "Email" },
-  "value": "ada@example.com"
-}
-```
+The complete history makes previous states available for comparison and increases input cost on later turns. The client reserves serialized text bytes plus image and output allowances before sending a request. It reconciles consistent provider usage and keeps the reservation for missing usage. Estimates can differ from billing. Time, request and token limits bound exploration. A stopped run is an operational error.
 
-The target names a role and accessible name, or exact text. It is not a CSS selector and not a purpose. The prompt asks the model to copy the full accessible name from the page snapshot, and to use `visible` or `hidden` when the clause asks whether a value is on the page. The CLI looks up that exact name first. If nothing visible matches, it may use one unique visible element with the same name on a related control in the same role family, then the same text, then a containing accessible name. Two matches are unmapped. If the named element is still missing, the agent asks the model once more with the failed command. A text or value mismatch is not retried.
+## How to evaluate the experiment
 
-### Cost and latency
+Use the [same scenario entry point](../scenarios/README.md) for offline plumbing checks and live trials. Compare healthy cases, detected defects, false passes, false failures and unclear results by requirement. Review citations manually. Record model ID, build and spec hashes, elapsed time, model time, browser interaction and observation time, requests, input and output tokens, unknown usage and estimated cost. Browser and model times exclude some setup and file work.
 
-One model call per clause, plus one correction call when the named element is not found. CI should set a per-run token budget. Over budget, the remaining clauses stay unmapped.
+Repeat live runs before drawing conclusions about reliability. Scripted runs establish that the harness can observe a fault. They provide no estimate of model accuracy. Introduce specialized readers or stricter rules only when a measured failure justifies the added complexity.
 
-### Retries
+## Where to read the code
 
-Retry a call on HTTP 429, 5xx, and network timeout, with backoff, at most twice. Do not retry a successful response that fails schema validation. A schema failure is a gap: the step stays unresolved.
-
-### Fallback
-
-A missing key stops `verify` with a usage error. If the model cannot resolve a clause (timeout, budget, refusal, invalid JSON), the step is unmapped and the run is not proven. The CLI does not translate the sentence itself.
-
-## 3. Scenarios the implementation answers
-
-1. **Each run.** The model names each element. A clause the model cannot name stays unmapped.
-2. **UI changed between runs.** The model names the element on the live page. If that element is missing or no longer unique, the step is unmapped or failed.
-3. **Model API failure or timeout.** Retries as in section 2, then unmapped. The verdict records the gap as model failure, not as a failed assertion.
-4. **Cost per run.** A run is on the order of one parse call per clause. The budget caps a runaway page.
-5. **Issue 9, with no finance-specific names in the CLI.** Criteria: add £20 Food and £15 Transport, reload, both rows and total £35.00 still visible; add £20 Food, click Clear all, click Confirm clear, zero rows and total £0.00. The CLI source contains no Amount, Category, Add expense, date constant, list shortcut, row-count phrase, or storage key.
-6. **Drawn bars.** The CLI does not measure bars. A Then is proven only when the model names an element the CLI can read, such as a month label or an expense row.
-
-## 4. Decisions
-
-These were open in the design. The implementation uses the following:
-
-1. The model API is OpenAI-compatible chat completions. `DEVDONE_MODEL_API_KEY` is the required secret. `DEVDONE_MODEL_BASE_URL` defaults to `https://api.openai.com/v1`. `DEVDONE_MODEL` defaults to `gpt-4o-mini`. The key is never printed.
-2. Version 1 has no cache. Each clause is sent to the model with the current page.
-3. Two visible elements with the same role and name are unmapped. The CLI clicks neither.
-4. There is no phrase-rule fallback. A missing key exits 1. A spent budget, a timeout, or invalid JSON leaves the step unmapped.
-5. `DEVDONE_MODEL_BUDGET_TOKENS` defaults to 32000. Past the budget, remaining clauses stay unmapped.
-6. Step 4 (`reference/finance-tracker/steps/step-4.md`, issue 9) remains the persistence acceptance run. Step 5 (`reference/finance-tracker/steps/step-5.md`, issue 19) is the monthly chart. The CLI source has no finance-tracker field names and no bar reader.
-7. Then is a model check of the element the model named. The CLI does not rewrite that check from the sentence.
+Start with [CLI lifecycle](../src/cli.ts) and [the decision loop](../src/agent.ts). The other three modules cover [browser isolation](../src/app.ts), [generic interactions](../src/tools.ts) and [model calls and accounting](../src/model.ts).

@@ -1,1 +1,0 @@
-Starting with an empty table, fill the Amount textbox with "20", then fill the Category textbox with "Food" while retaining the amount, then click "Add expense". The table should contain exactly one row with the label "£20.00, Food".

@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><title>Book shelf</title>
+<main><h1>Books</h1><label>Find a title <input></label>
+<button>Reset</button><section><article>Middlemarch</article><article>Emma</article></section></main>
+<script>
+const input = document.querySelector("input");
+input.oninput = () => document.querySelectorAll("article").forEach(card => {
+  card.hidden = !card.innerText.toLowerCase().includes(input.value.toLowerCase());
+});
+document.querySelector("button").onclick = () => { input.value = ""; input.oninput(); };
+</script></html>

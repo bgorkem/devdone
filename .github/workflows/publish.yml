@@ -17,6 +17,8 @@ permissions:
 
 jobs:
   publish:
+    env:
+      DEVDONE_EXPLORATION_BROWSER: chrome
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
