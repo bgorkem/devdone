@@ -38,3 +38,5 @@ Run `npm run compare -- --fx ../devdone-fx` for a dry run with two simulated sui
 The cents limit applies **per model**. At 450 cents, each scenario gets 50 cents, with a combined estimated allowance of $9. Provider charges may differ. The comparison keeps going after individual budget stops or rejected findings. Provider errors stop the comparison. Check marks mean the verdict matches the expected outcome, including expected failures. Inspect the underlying evidence before treating a match as a correct diagnosis.
 
 A timestamped devdone-comparison-*.json in the repo root contains the two summaries without local report paths. Exit 2 means at least one mismatch or incomplete comparison case. For a single suite use `node scenarios/run.mjs --json` after building to get machine-readable output.
+
+Use the [0.2.0 baseline](../docs/benchmark-v0.2.0.md) and its per-case CSV for future comparisons.
