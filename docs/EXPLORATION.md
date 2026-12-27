@@ -1,6 +1,6 @@
 # Advisory exploration
 
-Use `explore` to run a reviewed plan against a reviewed static app build or a trusted, self-contained HTML fixture. Use `check-exploration` to replay the resulting evidence without Chromium, the original app, a provider or a network connection. Both commands work without model credentials.
+Use `explore` to run a reviewed plan against a reviewed static app build or a trusted, self-contained HTML fixture. Use `check-exploration` to replay the resulting evidence without Chromium, the original app, a provider or a network connection. Scripted exploration and replay work without model credentials. Live exploration is opt-in.
 
 ## Run a built React app
 
@@ -20,7 +20,31 @@ node dist/cli.js explore \
 
 The example starts with an empty list, fills Amount and Category, submits once and checks both the row count and the label of the new expense. No source changes to the React app are required.
 
-### Review the fixture policy
+## Live planning and navigation
+
+Use `--live --policy` with a trusted static build. Review the [source](examples/live/spec.md) and [policy](examples/live/policy.json) together. The policy pins the source SHA-256, declares readiness and table completeness, and lists the exact approved actions in order. It has no draft or expected results. A change to source bytes requires a new review and digest.
+
+**Only use public synthetic data.** The planner receives the complete source as numbered lines and the supported operations. The navigator receives accessibility snapshots, the current goal and remaining candidate actions, including values. Both roles use the same provider. Review the endpoint before supplying credentials. The browser remains offline.
+
+After building Finance Tracker as above, set `DEVDONE_MODEL_API_KEY` through your usual secret manager and set `DEVDONE_MODEL` to a compatible model. The default base URL is `https://api.openai.com/v1`. Override `DEVDONE_MODEL_BASE_URL` only with a trusted HTTPS endpoint supporting chat completions, JSON objects and `max_completion_tokens`. Redirects are disabled. Plain HTTP is limited to `127.0.0.1` with the literal dummy key `local`.
+
+Choose a whole-dollar rate per million tokens that rounds **up** from the highest applicable input or output price. Set the run cap in whole US cents. The numbers below illustrate the calculation. Check the rate for your model before running.
+
+```sh
+DEVDONE_EXPLORE_USD_PER_MILLION=10 DEVDONE_EXPLORE_MAX_CENTS=50 \
+  node dist/cli.js explore --live \
+    --spec docs/examples/live \
+    --policy docs/examples/live/policy.json \
+    --app-dir reference/finance-tracker/dist --json
+```
+
+The example allows up to 50,000 budgeted tokens. The effective ceiling is the smaller of the spending allowance and `DEVDONE_MODEL_BUDGET_TOKENS` (default 100,000, maximum 500,000). The CLI reserves one token per serialized request byte plus 256 for overhead and 8,192 planner or 512 navigator output tokens. It charges reported total usage when available and retains the reservation for unknown usage. This estimate assumes the configured rate and token bounds. Set a provider-side limit for a hard billing cap.
+
+Planning and navigation share 24 attempts and a 120-second deadline. HTTP 429 and 5xx may retry up to three attempts per decision. A rejected draft stops before browser launch. Each action must follow the reviewed order and depend on the previous checkpoint. At least one final read must be mandatory. The navigator can choose the exact goal or stop. The evaluator scores the frozen expectations from browser evidence. Review the generated claims and uncovered passages even when all checks are supported.
+
+JSON `usage` includes requests, provider-reported `tokens`, `unknownUsage` (attempt count), `chargedTokens` and `estimatedMaxMicroUsd`. The bundle records the model, prompt digest, generated draft and attempt accounting for offline replay. A planning failure returns diagnostics without a completed bundle. Replay checks internal consistency and cannot authenticate a provider bill.
+
+## Review the fixture policy
 
 A plan for `--app-dir` includes a top-level `app` object.
 

@@ -71,6 +71,8 @@ Usage:
   devdone explore (--file <path> | --spec <file-or-dir>) --plan <reviewed.json>
                   (--app-dir <build> | --url <loopback-url>) [--build-digest <sha256>]
                   [--out <parent>] [--json]
+  devdone explore (--file <path> | --spec <file-or-dir>) --live --policy <reviewed.json>
+                  --app-dir <build> [--build-digest <sha256>] [--out <parent>] [--json]
   devdone check-exploration <run-dir> [--file <path> | --spec <file-or-dir>]
                   [--commit <sha>] [--digest <sha256>] [--build-digest <sha256>] [--json]
   devdone parse  (--file <criteria.md> | --spec <file-or-dir> | --issue <n> | --pr <n>)
@@ -92,6 +94,7 @@ Usage:
 
 Commands:
   explore   Run a reviewed plan on a trusted static build or self-contained HTML.
+            Use --live with a reviewed policy for AI planning on static builds.
             Advisory only. Creates a private run under .devdone/exploration.
   check-exploration
             Recompute advisory findings offline. Use --digest for external trust.
@@ -200,6 +203,10 @@ Factory metrics:
                        Copy templates/devdone-gate.yml for a drop-in Loop 5
                        GitHub Actions gate that records --metrics and then
                        runs verify-bundle with --commit and --digest.
+
+Live exploration sends source and accessibility snapshots to the configured provider.
+  Set DEVDONE_MODEL_API_KEY, DEVDONE_MODEL, DEVDONE_EXPLORE_USD_PER_MILLION
+  and DEVDONE_EXPLORE_MAX_CENTS. See docs/EXPLORATION.md for limits.
 
 Advisory exit codes:
   explore exits 0 for completed reports including contradictions, 1 on errors,

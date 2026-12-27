@@ -63,7 +63,7 @@ export async function checkExploration(dir: string, pins: Pins = {}) {
     if (typeof raw.source !== "string") throw new Error();
     const source = indexSource(Buffer.from(raw.source));
     const { toolSha256, commit } = raw.metadata;
-    const replay = reconstruct(source, raw.script, raw.events, { toolSha256, commit });
+    const replay = reconstruct(source, raw.script, raw.events, { toolSha256, commit }, raw.live);
     // A canonical byte comparison also rejects duplicate keys, unknown fields
     // and altered summaries even when the local file hashes were refreshed.
     if (!document.equals(Buffer.from(canonicalJson(replay.document) + "\n"))
