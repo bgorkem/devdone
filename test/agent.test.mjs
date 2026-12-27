@@ -90,3 +90,29 @@ test("an attempted connection outside the static build triggers isolation failur
   });
   assert.ok(blocked.signal.aborted);
 });
+
+test("CLI rejects linked output ancestors and preserves original UTF-8 bytes", async t => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const { realpath, readdir } = await import("node:fs/promises");
+  const { createHash } = await import("node:crypto");
+  const { stub } = await import("../scenarios/stub.mjs");
+  const root = await realpath(await temporary(t));
+  const external = await temporary(t);
+  await symlink(external, path.join(root, "link"), "dir");
+  const spec = path.join(root, "spec.md");
+  const original = "\uFEFFFilter books and reset.";
+  await writeFile(spec, original);
+  const local = await stub();
+  t.after(() => local.server.close());
+  /** Run the public command with an isolated provider and a caller-selected evidence parent. */
+  const run = out => promisify(execFile)(process.execPath, ["dist/cli.js", "verify", "--spec", spec,
+    "--app-dir", "scenarios/cards", "--out", path.join(root, out, "runs"), "--json"],
+    { env: { ...process.env, ...local.env } });
+  await assert.rejects(run("link"), error => JSON.parse(error.stdout).error === "Unsafe output directory");
+  assert.deepEqual(await readdir(external), []);
+  const { stdout } = await run("private");
+  const { dir, source } = JSON.parse(stdout);
+  assert.equal(source, createHash("sha256").update(original).digest("hex"));
+  assert.equal(JSON.parse(await readFile(path.join(dir, "report.json"), "utf8")).spec, original);
+});

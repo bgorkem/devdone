@@ -21,6 +21,24 @@ function options(args: string[]) {
   return { spec: spec[0]!, app: app[0]!, out: path.resolve(out[0]), json: values.json };
 }
 
+/** Walk from the filesystem root so a linked ancestor cannot redirect private evidence.
+ * Create each missing directory only after checking its parent. Use a trusted, stable workspace.
+ */
+async function evidenceDirectory(parent: string) {
+  const root = path.parse(parent).root;
+  let current = root;
+  for (const part of path.relative(root, parent).split(path.sep)) {
+    current = path.join(current, part);
+    try {
+      await mkdir(current, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    if (!(await lstat(current)).isDirectory()) throw new Stop("Unsafe output directory");
+  }
+  return mkdtemp(path.join(parent, "run-"));
+}
+
 /** Own browser lifetime and persist partial observations even if verification fails. */
 async function main() {
   if (process.argv.includes("--help")) return console.log(help);
@@ -28,12 +46,11 @@ async function main() {
   const model = createModel(process.env);
   const file = await lstat(optionsForRun.spec);
   if (!file.isFile() || file.size > 65536) throw new Stop("Expected a UTF-8 specification up to 64 KiB");
-  const spec = new TextDecoder("utf-8", { fatal: true }).decode(await readFile(optionsForRun.spec));
+  const bytes = await readFile(optionsForRun.spec);
+  const spec = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   if (!spec.trim()) throw new Stop("Empty specification");
   const app = await snapshotApp(optionsForRun.app);
-  await mkdir(optionsForRun.out, { recursive: true, mode: 0o700 });
-  if (!(await lstat(optionsForRun.out)).isDirectory()) throw new Stop("Unsafe output directory");
-  const dir = await mkdtemp(path.join(optionsForRun.out, "run-"));
+  const dir = await evidenceDirectory(optionsForRun.out);
   const trace: Trace = { observations: [], actions: [], browserMs: 0 };
   const started = performance.now();
   const abort = new AbortController();
@@ -56,7 +73,7 @@ async function main() {
   const elapsedMs = Math.round(performance.now() - started);
   const telemetry = { ...model.usage, elapsedMs, browserMs: Math.round(trace.browserMs), tools: trace.actions.length };
   const report = { advisory: true, dir, model: model.name, limits: model.limits, telemetry,
-    build: app.digest, source: createHash("sha256").update(spec).digest("hex"), error, findings: findings ?? [] };
+    build: app.digest, source: createHash("sha256").update(bytes).digest("hex"), error, findings: findings ?? [] };
   await writeFile(path.join(dir, "report.json"), JSON.stringify({ ...report, spec, observations: trace.observations, actions: trace.actions }, null, 2), { flag: "wx", mode: 0o600 });
   if (optionsForRun.json) console.log(JSON.stringify(report));
   else {

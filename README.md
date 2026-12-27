@@ -46,7 +46,7 @@ node dist/cli.js verify --spec ./requirements.md --app-dir ./build --out ./revie
 
 ## Read the result
 
-Each run creates a private run directory under `.devdone/runs` or the supplied output parent. Open report.json for the original spec, input fingerprints, actions, numbered accessibility snapshots, JPEG filenames, findings and usage. Match a finding's line to the spec and its evidence numbers to observations. The JSON flag prints a summary with the directory path.
+Each run creates a private run directory under `.devdone/runs` or the supplied output parent. Use a trusted output path without symlinked ancestors. Open report.json for the original spec, input fingerprints, actions, numbered accessibility snapshots, JPEG filenames, findings and usage. Match a finding's line to the spec and its evidence numbers to observations. The JSON flag prints a summary with the directory path.
 
 | Exit | Meaning |
 | --- | --- |
