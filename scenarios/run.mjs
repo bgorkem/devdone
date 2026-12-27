@@ -1,9 +1,10 @@
+import { render } from "./report.mjs";
 import { execFile } from "node:child_process";
 import { promisify, parseArgs } from "node:util";
 import { demo, variants } from "./fx/build.mjs";
 import { stub } from "./stub.mjs";
 
-const { values: { fx, live } } = parseArgs({ options: { fx: { type: "string" }, live: { type: "boolean" } } });
+const { values: { fx, live, json, comparison } } = parseArgs({ options: { fx: { type: "string" }, live: { type: "boolean" }, json: { type: "boolean" }, comparison: { type: "boolean" } } });
 const local = live ? undefined : await stub();
 const results = [];
 const count = fx ? 9 : 2;
@@ -16,11 +17,17 @@ if (live) {
 
 /** Call the public CLI with only the source and build. Keep expected outcomes in the parent process. */
 async function trial(label, spec, app, expected) {
+  if (!json || comparison) console.error("Checking " + label + "…");
   const { stdout } = await promisify(execFile)(process.execPath, ["dist/cli.js", "verify", "--spec", spec,
     "--app-dir", app, "--json"], { env, maxBuffer: 1024 * 1024 }).catch(error => error);
   const report = JSON.parse(stdout);
   if (report.error) {
     results.push({ label, error: report.error, dir: report.dir, telemetry: report.telemetry, limits: report.limits });
+    // Each comparison case has an independent allocation. Keep partial results for local model failures.
+    if (comparison && /^(Budget exhausted|Request limit reached|Invalid findings|Incomplete model response|Time limit reached)/.test(report.error)) {
+      process.exitCode = 2;
+      return;
+    }
     throw new Error(label + " stopped. " + report.error + " " + (report.dir ?? ""));
   }
   const actual = expected.map((_, i) => {
@@ -29,7 +36,7 @@ async function trial(label, spec, app, expected) {
   });
   const matches = actual.every((v,i) => v === expected[i]);
   results.push({ label, expected, actual, matches, dir: report.dir, telemetry: report.telemetry });
-  console.error(label, actual.join(" / "), report.dir);
+
   if (!matches) process.exitCode = 2;
 }
 
@@ -51,5 +58,7 @@ try {
   process.exitCode = 1;
 } finally {
   local?.server.close();
-  console.log(JSON.stringify({ live: !!live, results }, null, 2));
+  const summary = { model: env.DEVDONE_MODEL, live: !!live, count, results };
+  console.log(json ? JSON.stringify(summary, null, 2) :
+    render(summary, process.stdout.isTTY && !process.env.NO_COLOR && process.env.TERM !== "dumb"));
 }

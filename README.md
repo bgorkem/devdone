@@ -28,7 +28,7 @@ Use a trusted Chat Completions provider supporting JSON object responses, max_co
 | DEVDONE_MODEL_API_KEY | Secret provider key |
 | DEVDONE_MODEL | Model ID available to your account |
 | DEVDONE_MODEL_BASE_URL | API root, defaults to https://api.openai.com/v1 |
-| DEVDONE_EXPLORE_USD_PER_MILLION | Whole USD per million tokens. Round the highest applicable token rate up |
+| DEVDONE_EXPLORE_USD_PER_MILLION | Fallback whole USD per million tokens. Round the highest applicable token rate up |
 | DEVDONE_EXPLORE_MAX_CENTS | Positive whole cents for one run, or the whole scenario suite |
 | DEVDONE_MODEL_BUDGET_TOKENS | Optional per-run token ceiling, default 200000, maximum 1000000 |
 
@@ -54,7 +54,7 @@ Each run creates a private run directory under `.devdone/runs` or the supplied o
 | 1 | Setup, browser, isolation, provider or budget failure. Check for a partial report |
 | 2 | At least one failed or unclear finding |
 
-The runner limits requests to 40 and signals cancellation at five minutes. Each request resends the conversation. A conservative reservation can stop a run before its token ceiling. Estimated cost is chargedTokens × the configured rate in microdollars. Check provider billing for actual charges and use provider-side limits for hard spending controls.
+The runner limits requests to 40 and signals cancellation at five minutes. Each request resends the conversation. A conservative reservation can stop a run before its token ceiling. For separate rates set all three variables DEVDONE_MODEL_INPUT_USD_PER_MILLION, DEVDONE_MODEL_CACHED_INPUT_USD_PER_MILLION and DEVDONE_MODEL_OUTPUT_USD_PER_MILLION. These decimal rates override the fallback. The runner reserves uncached input and maximum output separately. Missing cache details are priced as uncached input. Check provider billing for actual charges and use provider-side limits for hard spending controls.
 
 For development run `npm run typecheck`, `npm test` and `npm run scenarios`. See [testing instructions](scenarios/README.md) for the optional seven-build FX comparison.
 

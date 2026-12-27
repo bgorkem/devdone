@@ -85,7 +85,7 @@ async function main() {
     const seconds = (ms: number) => (ms / 1000).toFixed(2) + "s";
     const tokens = (n: number) => n.toLocaleString("en-US");
 
-    console.log("\nDevDone advisory review\n");
+    console.log("\nDevDone advisory review  ·  " + clean(model.name) + "\n");
     for (const [index, item] of report.findings.entries()) {
       const [label, code] = labels[item.verdict];
       const status = color ? "\x1b[" + code + "m" + label + "\x1b[0m" : label;
@@ -100,7 +100,7 @@ async function main() {
     const t = telemetry;
     console.log("Time      " + seconds(t.elapsedMs) + " total  ·  " + seconds(t.modelMs) + " model  ·  " + seconds(t.browserMs) + " browser");
     console.log("Activity  " + t.requests + " model requests  ·  " + t.tools + " tool calls");
-    console.log("Tokens    " + tokens(t.chargedTokens) + " charged  ·  " + tokens(t.inputTokens) + " in  ·  " + tokens(t.outputTokens) + " out");
+    console.log("Tokens    " + tokens(t.chargedTokens) + " charged  ·  " + tokens(t.inputTokens) + " in (" + tokens(t.cachedInputTokens) + " cached)  ·  " + tokens(t.outputTokens) + " out");
     if (t.unknown) console.log("          Requests with unknown usage (reserved)  " + t.unknown);
     console.log("Estimate  $" + (t.estimatedMicroUsd / 1e6).toFixed(6));
     console.log("Report    " + clean(path.join(dir, "report.json")));

@@ -22,7 +22,7 @@ test("reject unsafe providers, trivial budgets and malformed limits before dispa
   assert.throws(() => createModel({ ...env, DEVDONE_MODEL_API_KEY: "real" }));
   assert.throws(() => createModel({ ...env, DEVDONE_MODEL_BUDGET_TOKENS: "-1" }));
   const model = createModel({ ...env, DEVDONE_EXPLORE_MAX_CENTS: "1" });
-  await assert.rejects(model.ask([], AbortSignal.timeout(1000)), /Budget exhausted.*next request reserves \d+.*effective limit 2000/);
+  await assert.rejects(model.ask([], AbortSignal.timeout(1000)), /Budget exhausted.*next request reserves \d+.*1 cents/);
   assert.equal(model.usage.requests, 0);
 });
 
@@ -156,4 +156,22 @@ test("a blank line cannot be cited and unclear work can resume once without renu
   assert.equal(turns, 4);
   assert.equal(trace.observations.length, 2);
   assert.deepEqual(result.map(item => item.verdict), ["unclear", "unclear"]);
+});
+
+test("price cache reads once and treat absent usage details as uncached", async t => {
+  const rates = { ...env, DEVDONE_MODEL_INPUT_USD_PER_MILLION: "0.75",
+    DEVDONE_MODEL_CACHED_INPUT_USD_PER_MILLION: "0.075", DEVDONE_MODEL_OUTPUT_USD_PER_MILLION: "4.50" };
+  assert.throws(() => createModel({ ...rates, DEVDONE_MODEL_OUTPUT_USD_PER_MILLION: undefined }));
+  const model = createModel(rates);
+  for (const cached of [400, undefined]) {
+    t.mock.method(globalThis, "fetch", async () => Response.json({
+      choices: [{ finish_reason: "stop", message: { content: "{}" } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100,
+        prompt_tokens_details: { cached_tokens: cached } }
+    }));
+    await model.ask([], AbortSignal.timeout(1000));
+  }
+  assert.equal(model.usage.cachedInputTokens, 400);
+  assert.equal(model.usage.estimatedMicroUsd, 2130);
+  assert.equal(model.usage.chargedTokens, 2200);
 });

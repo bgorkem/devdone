@@ -11,6 +11,23 @@ function positive(value: string | undefined, max: number) {
   return Number(value);
 }
 
+/** Use explicit standard rates for comparisons. A single legacy rate prices every category equally. */
+function pricing(env: NodeJS.ProcessEnv) {
+  const values = ["INPUT", "CACHED_INPUT", "OUTPUT"].map(key => env["DEVDONE_MODEL_" + key + "_USD_PER_MILLION"]);
+  if (values.every(value => value === undefined)) {
+    const rate = positive(env.DEVDONE_EXPLORE_USD_PER_MILLION, 100000);
+    return { input: rate, cached: rate, output: rate };
+  }
+  const rates = values.map(value => {
+    if (!value || !/^\d+(\.\d{1,6})?$/.test(value) || Number(value) > 100000)
+      throw new Stop("Set input, cached input and output rates in USD per million tokens");
+    return Number(value);
+  });
+  const [input, cached, output] = rates as [number, number, number];
+  if (!input || !output || cached > input) throw new Stop("Invalid model pricing");
+  return { input, cached, output };
+}
+
 /** Bound the decoded response even when the server sends chunked or compressed content. */
 async function readReply(response: Response) {
   if (!response.ok || !response.body) {
@@ -47,11 +64,11 @@ export function createModel(env: NodeJS.ProcessEnv) {
   if ((!mock && url.protocol !== "https:") || url.username || url.password || url.search || url.hash)
     throw new Stop("Invalid provider URL");
   url.pathname = url.pathname.replace(/\/$/, "") + "/chat/completions";
-  const rate = positive(env.DEVDONE_EXPLORE_USD_PER_MILLION, 100000);
+  const rates = pricing(env);
   const cents = positive(env.DEVDONE_EXPLORE_MAX_CENTS, 100000);
   const tokens = positive(env.DEVDONE_MODEL_BUDGET_TOKENS ?? "200000", 1000000);
-  const limits = { rate, cents, tokens: Math.min(tokens, Math.floor(cents * 10000 / rate)), requests: 40, timeoutMs: 300000 };
-  const usage = { requests: 0, inputTokens: 0, outputTokens: 0, unknown: 0, chargedTokens: 0, estimatedMicroUsd: 0, modelMs: 0 };
+  const limits = { rates, cents, tokens, requests: 40, timeoutMs: 300000 };
+  const usage = { requests: 0, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, unknown: 0, chargedTokens: 0, estimatedMicroUsd: 0, modelMs: 0 };
   return { name, limits, usage,
     /** Send one decision request. Interrupted requests remain charged and never retry automatically. */
     async ask(messages: Message[], signal: AbortSignal): Promise<string> {
@@ -59,10 +76,12 @@ export function createModel(env: NodeJS.ProcessEnv) {
       const body = { model: name, messages, response_format: { type: "json_object" }, max_completion_tokens: 4096 };
       const reserve = Buffer.byteLength(JSON.stringify(body, (k,v) => k === "image_url" ? " ".repeat(4096) : v)) + 4352;
       if (usage.requests >= limits.requests) throw new Stop("Request limit reached (" + limits.requests + ")");
-      if (usage.chargedTokens + reserve > limits.tokens)
+      const reservedCost = (reserve - 4096) * rates.input + 4096 * rates.output;
+      if (usage.chargedTokens + reserve > tokens || usage.estimatedMicroUsd + reservedCost > cents * 10000)
         throw new Stop("Budget exhausted. Charged " + usage.chargedTokens + " tokens, next request reserves " +
-          reserve + ", effective limit " + limits.tokens + " (" + cents + " cents at $" + rate +
-          "/million, configured token cap " + tokens + ").");
+          reserve + ", token cap " + tokens + ". Estimated $" + (usage.estimatedMicroUsd / 1e6).toFixed(4) +
+          " plus $" + (reservedCost / 1e6).toFixed(4) + " reserved exceeds a token or cost limit (" + cents + " cents).");
+      usage.estimatedMicroUsd += reservedCost;
       const start = performance.now();
       usage.requests++;
       usage.chargedTokens += reserve;
@@ -72,11 +91,16 @@ export function createModel(env: NodeJS.ProcessEnv) {
           headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) }));
         const { prompt_tokens: input, completion_tokens: output, total_tokens: total } = result.usage ?? {};
         if ([input, output, total].every(n => Number.isSafeInteger(n) && n >= 0) && total === input + output && total > 0) {
+          const reported = result.usage.prompt_tokens_details?.cached_tokens;
+          const cached = Number.isSafeInteger(reported) && reported >= 0 && reported <= input ? reported : 0;
+          const cost = (input - cached) * rates.input + cached * rates.cached + output * rates.output;
+          usage.estimatedMicroUsd += cost - reservedCost;
+          usage.cachedInputTokens += cached;
           usage.inputTokens += input;
           usage.outputTokens += output;
           usage.unknown--;
           usage.chargedTokens += total - reserve;
-          if (total > reserve) throw new Stop("Reported usage exceeded reservation");
+          if (total > reserve || cost > reservedCost) throw new Stop("Reported usage exceeded reservation");
         }
         const choice = result.choices?.[0];
         if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string")
@@ -87,7 +111,7 @@ export function createModel(env: NodeJS.ProcessEnv) {
         throw new Stop("Provider request failed");
       } finally {
         usage.modelMs += Math.round(performance.now() - start);
-        usage.estimatedMicroUsd = usage.chargedTokens * rate;
+        usage.estimatedMicroUsd = Math.round(usage.estimatedMicroUsd * 1e6) / 1e6;
       }
     },
   };
