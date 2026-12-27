@@ -6,6 +6,8 @@ permissions:
   contents: read
 jobs:
   verify:
+    name: Build and internal tests
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
@@ -25,9 +27,9 @@ jobs:
 
   live:
     name: Cards with GPT-5.4 and GPT-5.5
+    # A skipped prerequisite skips this job too.
     needs: verify
     if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
       github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest

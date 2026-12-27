@@ -100,6 +100,6 @@ The runner reserves uncached input and maximum output separately. Missing cache 
 
 ## Development
 
-Run `npm run typecheck` and `npm test` for [agent tests](test/agent.test.mjs) and [report tests](test/report.test.mjs). [GitHub Actions](.github/workflows/devdone.yml) also runs a [live Cards comparison](scenarios/README.md#github-actions) on trusted pull requests.
+Run `npm run typecheck` and `npm test` for [agent tests](test/agent.test.mjs) and [report tests](test/report.test.mjs). [GitHub Actions](.github/workflows/devdone.yml) checks same-repository PRs targeting `main`, including a [live Cards comparison](scenarios/README.md#github-actions) for trusted contributors. Fork PRs skip both jobs.
 
 [MIT license](LICENSE)
