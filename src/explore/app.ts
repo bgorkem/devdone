@@ -13,7 +13,18 @@ import { exactKeys } from "./contracts.js";
 export async function launchExplorationBrowser() {
   const { chromium } = await import("playwright");
   const channel = process.env.DEVDONE_EXPLORATION_BROWSER === "chrome" ? "chrome" : undefined;
-  return chromium.launch({ env: {}, chromiumSandbox: true, channel });
+  return chromium.launch({
+    env: {}, chromiumSandbox: true, channel,
+    // Chrome can preconnect before a Playwright route sees a navigation.
+    // Use an unresolvable proxy even for loopback, with no direct fallback.
+    args: [
+      "--proxy-server=http://offline.invalid:80",
+      "--proxy-bypass-list=<-loopback>",
+      "--host-resolver-rules=MAP * ~NOTFOUND",
+      "--disable-quic",
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    ],
+  });
 }
 
 const entry = "https://app.devdone.invalid/";
