@@ -107,24 +107,31 @@ test("CLI rejects linked output ancestors and preserves original UTF-8 bytes", a
   const { promisify } = await import("node:util");
   const { realpath, readdir } = await import("node:fs/promises");
   const { createHash } = await import("node:crypto");
-  const { stub } = await import("../scenarios/stub.mjs");
+  const { createServer } = await import("node:http");
   const root = await realpath(await temporary(t));
   const external = await temporary(t);
   await symlink(external, path.join(root, "link"), "dir");
   const spec = path.join(root, "spec.md");
   const original = "\uFEFFFilter books and reset.";
   await writeFile(spec, original);
-  const local = await stub();
-  t.after(() => local.server.close());
+  // A fixed transport response isolates formatting and hashing from any browser journey.
+  const content = JSON.stringify({ tool: "finish", findings: [{ line: 1, requirement: "Example",
+    expected: "Example", observed: "Example", verdict: "pass", evidence: [1] }] });
+  const server = createServer((req, res) => {
+    req.resume();
+    res.end(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content } }] }));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
   /** Run the public command with an isolated provider and a caller-selected evidence parent. */
   const run = (out, flags = ["--json"]) => promisify(execFile)(process.execPath, ["dist/cli.js", "verify", "--spec", spec,
     "--app-dir", "scenarios/cards", "--out", path.join(root, out, "runs"), ...flags],
-    { env: { ...process.env, ...local.env } });
+    { env: { ...process.env, ...env, DEVDONE_MODEL_BASE_URL: "http://127.0.0.1:" + server.address().port } });
   await assert.rejects(run("link"), error => JSON.parse(error.stdout).error === "Unsafe output directory");
   assert.deepEqual(await readdir(external), []);
   const { stdout: human } = await run("private", []);
-  assert.match(human, /✓ PASS  1\. Filter and reset/);
-  assert.match(human, /Evidence  1\.jpg, 2\.jpg, 3\.jpg/);
+  assert.match(human, /✓ PASS  1\. Example/);
+  assert.match(human, /Evidence  1\.jpg/);
   assert.match(human, /1 passed  ·  0 failed  ·  0 unclear/);
   assert.doesNotMatch(human, /\x1b/);
   const { stdout } = await run("private");

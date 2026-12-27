@@ -2,7 +2,15 @@
 
 Give DevDone a written specification and a local static build. One AI agent explores the UI in Chromium through Playwright and reports what it saw, with screenshots and references to the specification.
 
-**Experimental and advisory.** A model can overlook requirements or misinterpret evidence. Review the trace before relying on a result. Read the [Phase 6 design](https://github.com/bgorkem/devdone/blob/main/docs/DESIGN.md) and [scenario guide](https://github.com/bgorkem/devdone/blob/main/scenarios/README.md).
+**Experimental and advisory.** A model can overlook requirements or misinterpret evidence. Review the trace before relying on a result.
+
+| I want to… | Start here |
+| --- | --- |
+| Check my own app | [Install the CLI](#install-the-cli), [configure a provider](#run-a-live-verification) and [read the report](#read-the-result) |
+| Contribute without an API key | [Run the internal tests](#try-it-locally) |
+| Understand the nine scenarios | [App sources, requirements and expected results](scenarios/README.md) |
+| Compare model performance | [0.2.0 results](docs/benchmark-v0.2.0.md) · [Per-run CSV](docs/benchmark-v0.2.0.csv) |
+| Work on the agent | [Design and code walkthrough](docs/DESIGN.md) · [CLI](src/cli.ts) · [Agent loop](src/agent.ts) |
 
 ## Install the CLI
 
@@ -14,22 +22,34 @@ npx playwright install chromium
 npx devdone --help
 ```
 
-After configuring the provider below, run `npx devdone verify --spec ./requirements.md --app-dir ./build`. The bundled examples and benchmark scripts require a repository checkout.
+Next, [configure the provider and verify your build](#run-a-live-verification). The bundled examples and benchmark scripts require a repository checkout.
 
 ## Try it locally
 
-Use Node.js 22 and npm from the repository root. These commands run without model credentials.
+The [DevDone repository](https://github.com/bgorkem/devdone) includes two examples. [Cards](scenarios/cards/index.html) checks [book search and reset](scenarios/books.md). [Finance Tracker](scenarios/finance-tracker/README.md) checks [expense entry and persistence](scenarios/finance.md). Use Node.js 22 and npm. The internal tests require no provider credentials. Benchmarking the examples requires an API key.
 
 ```sh
+git clone https://github.com/bgorkem/devdone.git
+cd devdone
 npm ci
 npx playwright install chromium
 npm test
-npm ci --prefix scenarios/finance-tracker
-npm run build --prefix scenarios/finance-tracker
-npm run scenarios
 ```
 
-The scenario command uses a scripted local provider by default. It exercises the real CLI and browser. To use an installed Chrome with sandbox support, set `DEVDONE_EXPLORATION_BROWSER=chrome`.
+From an existing checkout, start at `npm ci`. When you run a comparison, the runner [prepares the selected apps](scenarios/setup.mjs) automatically. It builds Finance Tracker and uses Git to clone [FX Watchlist](scenarios/README.md#include-the-fx-benchmark) from GitHub. Git and network access are required for FX. The original FX build and six deliberate faults bring the total to **nine scenarios across three apps**.
+
+## Compare models
+
+**These commands spend provider credit.** Export your OpenAI key as `DEVDONE_MODEL_API_KEY` and set `DEVDONE_EXPLORE_MAX_CENTS` [per model](scenarios/README.md#compare-two-models). Choose one command. Each runs GPT-5.4 and GPT-5.5.
+
+| Scope | Command |
+| --- | --- |
+| All nine scenarios | `npm run compare` |
+| FX Watchlist, all seven builds | `npm run compare -- --fx` |
+| Cards | `npm run compare -- --cards` |
+| Finance Tracker | `npm run compare -- --finance-tracker` |
+
+A tick means the verdict matched the expected outcome, including an intentional failure. [See an example](scenarios/README.md#read-a-scenario-result). To use installed Chrome with sandbox support, set `DEVDONE_EXPLORATION_BROWSER=chrome`.
 
 ## Run a live verification
 
@@ -47,13 +67,17 @@ Use a trusted Chat Completions provider supporting JSON object responses, max_co
 **Live commands can incur charges.** The provider receives the spec, observations, interaction history and any requested screenshots. Use synthetic data and a dedicated public build with no secrets. Keep reports private.
 
 ```sh
-node dist/cli.js verify --spec scenarios/finance.md --app-dir scenarios/finance-tracker/dist
+npx devdone verify --spec ./requirements.md --app-dir ./build --out ./reviews --json
 ```
 
-For your own app, substitute a UTF-8 text or Markdown file up to 64 KiB and a static build directory containing index.html. Use a self-contained single-page app. External services, server routes, downloads, frames and additional windows are unsupported. The agent can interact with the app and reload it. It cannot run shell commands or arbitrary JavaScript.
+Supply a UTF-8 text or Markdown file up to 64 KiB and a static build directory containing index.html. Use a self-contained single-page app. External services, server routes, downloads, frames and additional windows are unsupported. The agent can interact with the app and reload it. It cannot run shell commands or arbitrary JavaScript.
+
+To try a live run on [Finance Tracker](scenarios/finance-tracker/README.md) after the [local setup](#try-it-locally), run the built CLI from the repository root.
 
 ```sh
-node dist/cli.js verify --spec ./requirements.md --app-dir ./build --out ./reviews --json
+npm ci --prefix scenarios/finance-tracker
+npm run build --prefix scenarios/finance-tracker
+node dist/cli.js verify --spec scenarios/finance.md --app-dir scenarios/finance-tracker/dist
 ```
 
 ## Read the result
@@ -66,10 +90,16 @@ Each run creates a private run directory under `.devdone/runs` or the supplied o
 | 1 | Setup, browser, isolation, provider or budget failure. Check for a partial report |
 | 2 | At least one failed or unclear finding |
 
-The runner limits requests to 40 and signals cancellation at five minutes. Each request resends the conversation. A conservative reservation can stop a run before its token ceiling. For separate rates set all three variables DEVDONE_MODEL_INPUT_USD_PER_MILLION, DEVDONE_MODEL_CACHED_INPUT_USD_PER_MILLION and DEVDONE_MODEL_OUTPUT_USD_PER_MILLION. These decimal rates override the fallback. The runner reserves uncached input and maximum output separately. Missing cache details are priced as uncached input. Check provider billing for actual charges and use provider-side limits for hard spending controls.
+The runner limits requests to 40 and signals cancellation at five minutes. Each request resends the conversation. A conservative reservation can stop a run before its token ceiling. For separate rates, set all three [pricing variables](src/model.ts). These decimal USD rates per million tokens override the fallback.
 
-For development run `npm run typecheck`, `npm test` and `npm run scenarios`. See [testing instructions](https://github.com/bgorkem/devdone/blob/main/scenarios/README.md) for the optional seven-build FX comparison.
+- `DEVDONE_MODEL_INPUT_USD_PER_MILLION`
+- `DEVDONE_MODEL_CACHED_INPUT_USD_PER_MILLION`
+- `DEVDONE_MODEL_OUTPUT_USD_PER_MILLION`
+
+The runner reserves uncached input and maximum output separately. Missing cache details are priced as uncached input. Check provider billing for actual charges and use provider-side limits for hard spending controls.
+
+## Development
+
+Run `npm run typecheck` and `npm test` for [agent tests](test/agent.test.mjs) and [report tests](test/report.test.mjs). [GitHub Actions](.github/workflows/devdone.yml) also runs a [live Cards comparison](scenarios/README.md#github-actions) on trusted pull requests.
 
 [MIT license](LICENSE)
-
-See the [0.2.0 live baseline](docs/benchmark-v0.2.0.md) for results, costs and scoring limitations.
