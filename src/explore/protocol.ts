@@ -39,7 +39,7 @@ export interface Prediction {
  */
 export class InvalidProposal extends Error {}
 
-/** Injected offline provider returning raw JSON text and optional usage for one attempt. */
+/** Injected provider returning raw JSON text and optional usage for one attempt. */
 export type ProviderCall = (request: Request, signal: AbortSignal) => Promise<{
   status: number; body: string; tokens?: number;
 }>;

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Browser } from "playwright";
 import { canonicalJson, sha256Bytes } from "../provenance/hash.js";
 import { Budget } from "./budget.js";
-import { actionPermissions, exactKeys, type Action } from "./contracts.js";
+import { actionPermissions, exactKeys, type Action, type Proposal } from "./contracts.js";
 import { evaluate } from "./evaluate.js";
 import { journal } from "./journal.js";
 import { commitPlan } from "./plan.js";
@@ -37,6 +37,23 @@ function choices(actions: readonly Action[]) {
 }
 
 /**
+ * Create a single-run driver for committed checks. Each decision gets fresh IDs
+ * from the remaining permissions. Reject substitutions before browser dispatch
+ * and charge every decision to the same budget as planning.
+ */
+export function navigator(source: Source, allowed: readonly Action[], send: ProviderCall, budget: Budget) {
+  const policy = choices(allowed);
+  return async (snapshot: string, goal: Action, stage: string): Promise<Proposal> => {
+    const request = { role: "navigator", snapshot, source, goal, candidates: policy.candidates() } as const;
+    const action = select(request, await budget.ask(send, request));
+    if (!action) return { op: "finish" };
+    if (canonicalJson(action) !== canonicalJson(goal)) throw new InvalidProposal("Goal substitution");
+    policy.consume(action);
+    return { op: action.op, stage };
+  };
+}
+
+/**
  * Freeze the intended checks before opening the app, then measure them in Chromium.
  *
  * The planner sees only the source and generic capabilities. The navigator sees
@@ -50,19 +67,12 @@ function choices(actions: readonly Action[]) {
  * @throws If planning fails or the draft cannot be committed before browser setup.
  */
 export async function runCommitted({ browser, html, source, allowed, send, budget = new Budget() }: Trial) {
-  const policy = choices(allowed);
+  const approved = [...actionPermissions(allowed).values()];
   // No fixture, write allowlist, browser observation or parser output crosses this boundary.
   const draft = await budget.ask(send, { role: "planner", source, capabilities });
-  const commitment = commitPlan(source, draft, policy.candidates().map(c => c.action));
+  const commitment = commitPlan(source, draft, approved);
   const contract = commitment.contract;
-  const events = await runScripted(browser, contract, html, async (snapshot, goal, stage) => {
-    const request = { role: "navigator", snapshot, source, goal, candidates: policy.candidates() } as const;
-    const action = select(request, await budget.ask(send, request));
-    if (!action) return { op: "finish" };
-    if (canonicalJson(action) !== canonicalJson(goal)) throw new InvalidProposal("Goal substitution");
-    policy.consume(action);
-    return { op: action.op, stage };
-  }, budget.signal);
+  const events = await runScripted(browser, contract, html, navigator(source, approved, send, budget), budget.signal);
   return { commitment, events, report: evaluate(contract, events), attempts: budget.attempts };
 }
 

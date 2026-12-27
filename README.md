@@ -42,7 +42,7 @@ npx devdone verify --file criteria.md --url http://127.0.0.1:4173
 
 ## Advisory exploration
 
-Run a reviewed JSON plan against a reviewed static build (`--app-dir`) or self-contained loopback HTML (`--url`) with `devdone explore`. Replay the recorded evidence offline with `devdone check-exploration`. These commands need no model credentials. A completed exploration can contain contradicted or unverified claims. See the [runnable example and evidence guide](docs/EXPLORATION.md).
+Run a reviewed JSON plan against a reviewed static build (`--app-dir`) or self-contained loopback HTML (`--url`) with `devdone explore`. Replay the recorded evidence offline with `devdone check-exploration`. Scripted runs and replay need no credentials. For opt-in AI planning and navigation, use [`--live --policy`](docs/EXPLORATION.md#live-planning-and-navigation) with a trusted static build. A completed exploration can contain contradicted or unverified claims. See the [runnable example and evidence guide](docs/EXPLORATION.md).
 
 ## CLI
 

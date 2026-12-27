@@ -1,11 +1,12 @@
 import { evaluate } from "./evaluate.js";
 import { quietMs, windowMs, type Event } from "./journal.js";
+import { liveUsage, type LiveRecord } from "./live.js";
 import type { commitPlan } from "./plan.js";
 
 /** Stable format identifier shared by the advisory document and its manifest. */
 export const schema = "devdone.exploration/v1";
 
-/** An exploration report is derived exclusively from a commitment and a closed journal. */
+/** Evidence comes from a commitment and a closed journal. Live attempts supply usage only. */
 export type Report = ReturnType<typeof summarize>;
 
 /**
@@ -13,7 +14,7 @@ export type Report = ReturnType<typeof summarize>;
  * A completed execution may contain contradictions or unverified claims.
  * Coverage describes cited bytes and cannot establish semantic completeness.
  */
-export function summarize(commitment: ReturnType<typeof commitPlan>, events: Event[]) {
+export function summarize(commitment: ReturnType<typeof commitPlan>, events: Event[], live?: LiveRecord) {
   const { contract, spans, uncovered } = commitment;
   const { facts, claims, stop } = evaluate(contract, events);
   if (!stop) throw new Error("Incomplete journal");
@@ -36,7 +37,8 @@ export function summarize(commitment: ReturnType<typeof commitPlan>, events: Eve
       return { ...fact, kind, expected };
     }),
     limits: { actions: 12, proposals: 24, windowMs, quietMs },
-    usage: { actions: events.filter(e => e.payload.type === "intent").length, requests: 0, tokens: 0 },
+    usage: { actions: events.filter(e => e.payload.type === "intent").length,
+      ...(live ? liveUsage(live) : { requests: 0, tokens: 0 }) },
   };
 }
 
@@ -52,5 +54,10 @@ export function renderReport(report: Report) {
     }
   }
   lines.push(`Uncovered source ranges: ${report.unresolved.length}`);
+  const usage = report.usage;
+  if ("chargedTokens" in usage) {
+    lines.push(`Provider: ${usage.requests} requests, ${usage.tokens} reported tokens, ${usage.unknownUsage} unknown`,
+      `Budget: ${usage.chargedTokens} tokens charged, estimated limit used $${(usage.estimatedMaxMicroUsd / 1e6).toFixed(6)}`);
+  }
   return lines.join("\n");
 }
