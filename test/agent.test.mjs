@@ -106,11 +106,16 @@ test("CLI rejects linked output ancestors and preserves original UTF-8 bytes", a
   const local = await stub();
   t.after(() => local.server.close());
   /** Run the public command with an isolated provider and a caller-selected evidence parent. */
-  const run = out => promisify(execFile)(process.execPath, ["dist/cli.js", "verify", "--spec", spec,
-    "--app-dir", "scenarios/cards", "--out", path.join(root, out, "runs"), "--json"],
+  const run = (out, flags = ["--json"]) => promisify(execFile)(process.execPath, ["dist/cli.js", "verify", "--spec", spec,
+    "--app-dir", "scenarios/cards", "--out", path.join(root, out, "runs"), ...flags],
     { env: { ...process.env, ...local.env } });
   await assert.rejects(run("link"), error => JSON.parse(error.stdout).error === "Unsafe output directory");
   assert.deepEqual(await readdir(external), []);
+  const { stdout: human } = await run("private", []);
+  assert.match(human, /✓ PASS  1\. Filter and reset/);
+  assert.match(human, /Evidence  1\.jpg, 2\.jpg, 3\.jpg/);
+  assert.match(human, /1 passed  ·  0 failed  ·  0 unclear/);
+  assert.doesNotMatch(human, /\x1b/);
   const { stdout } = await run("private");
   const { dir, source } = JSON.parse(stdout);
   assert.equal(source, createHash("sha256").update(original).digest("hex"));

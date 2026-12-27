@@ -77,10 +77,33 @@ async function main() {
   await writeFile(path.join(dir, "report.json"), JSON.stringify({ ...report, spec, observations: trace.observations, actions: trace.actions }, null, 2), { flag: "wx", mode: 0o600 });
   if (optionsForRun.json) console.log(JSON.stringify(report));
   else {
-    console.log("DevDone advisory review", dir);
-    for (const item of report.findings) console.log(item.verdict, item.requirement, "—", item.observed, item.evidence);
-    if (error) console.error(error);
-    console.log(telemetry);
+    const color = process.stdout.isTTY && !process.env.NO_COLOR && process.env.TERM !== "dumb";
+    const labels = { pass: ["✓ PASS", 32], fail: ["✗ FAIL", 31], unclear: ["? UNCLEAR", 33] } as const;
+    const counts = { pass: 0, fail: 0, unclear: 0 };
+    /** Keep model-provided text inside its row and reserve terminal styling for the CLI. */
+    const clean = (text: string) => text.replace(/[\p{Cc}\s]+/gu, " ").trim();
+    const seconds = (ms: number) => (ms / 1000).toFixed(2) + "s";
+    const tokens = (n: number) => n.toLocaleString("en-US");
+
+    console.log("\nDevDone advisory review\n");
+    for (const [index, item] of report.findings.entries()) {
+      const [label, code] = labels[item.verdict];
+      const status = color ? "\x1b[" + code + "m" + label + "\x1b[0m" : label;
+      counts[item.verdict]++;
+      console.log(status + "  " + (index + 1) + ". " + clean(item.requirement));
+      console.log("    Observed  " + clean(item.observed));
+      const images = item.evidence.map(id => id + ".jpg").join(", ");
+      console.log("    Spec line " + item.line + "  ·  Evidence  " + (images || "none") + "\n");
+    }
+    if (error) console.error("Stopped — " + error);
+    else console.log(counts.pass + " passed  ·  " + counts.fail + " failed  ·  " + counts.unclear + " unclear");
+    const t = telemetry;
+    console.log("Time      " + seconds(t.elapsedMs) + " total  ·  " + seconds(t.modelMs) + " model  ·  " + seconds(t.browserMs) + " browser");
+    console.log("Activity  " + t.requests + " model requests  ·  " + t.tools + " tool calls");
+    console.log("Tokens    " + tokens(t.chargedTokens) + " charged  ·  " + tokens(t.inputTokens) + " in  ·  " + tokens(t.outputTokens) + " out");
+    if (t.unknown) console.log("          Requests with unknown usage (reserved)  " + t.unknown);
+    console.log("Estimate  $" + (t.estimatedMicroUsd / 1e6).toFixed(6));
+    console.log("Report    " + clean(path.join(dir, "report.json")));
   }
   process.exitCode = error ? 1 : report.findings.every(f => f.verdict === "pass") ? 0 : 2;
 }
