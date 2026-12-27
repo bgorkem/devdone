@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { demo, revision, variants } from "./fx/build.mjs";
 
 const repository = "https://github.com/bgorkem/devdone-speckit-demo.git";
-const branch = "cursor/fx-watchlist-speckit-c61e";
+const tag = "benchmark-v1";
 
 /** With no filters run all apps. Multiple filters select their union, keeping the benchmark order. */
 export function selection(args) {
@@ -29,7 +29,7 @@ function setup(command, args, cwd) {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_TERMINAL_PROMPT: "0" } });
 }
 
-/** Prepare selected apps once per command. Never install or run code from an unpinned branch tip. */
+/** Prepare selected apps once per command. Check the published tag against the recorded commit before installing dependencies. */
 export async function withApps(options, run) {
   const npm = (args, cwd) => process.env.npm_execpath
     ? setup(process.execPath, [process.env.npm_execpath, ...args], cwd)
@@ -43,8 +43,12 @@ export async function withApps(options, run) {
   if (!options.fx) return run();
   const root = await mkdtemp(path.join(tmpdir(), "devdone-fx-"));
   try {
-    console.error("Preparing FX Watchlist from " + branch + " at " + revision.slice(0, 7));
-    setup("git", ["clone", "--single-branch", "--branch", branch, "--no-checkout", repository, "."], root);
+    console.error("Preparing FX Watchlist from " + tag + " at " + revision.slice(0, 7));
+    setup("git", ["init", "--quiet"], root);
+    setup("git", ["fetch", "--depth=1", "--no-tags", repository, "tag", tag], root);
+    const tagged = execFileSync("git", ["rev-parse", "--verify", "refs/tags/" + tag + "^{commit}"],
+      { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH } }).trim();
+    if (tagged !== revision) throw new Error("FX tag " + tag + " must point to " + revision + ", got " + tagged);
     setup("git", ["checkout", "--detach", revision], root);
     npm(install, root);
     return await run(await demo(root));
