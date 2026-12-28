@@ -109,4 +109,8 @@ Follow the [GitHub Actions tutorial](docs/github-actions.md) to add a PR check t
 
 Run `npm run typecheck` and `npm test` for [agent tests](test/agent.test.mjs) and [report tests](test/report.test.mjs). [GitHub Actions](.github/workflows/devdone.yml) checks same-repository PRs targeting `main`, including a [live Cards comparison](scenarios/README.md#github-actions) for trusted contributors. Fork PRs skip both jobs.
 
+## Publishing
+
+Push a `v*` tag that matches `package.json`. The [publish workflow](.github/workflows/publish.yml) authenticates to npm with GitHub OIDC and stages the release with `npm stage publish`. A maintainer then approves the staged package with 2FA on npmjs.com or with `npm stage approve`. See [Publishing](docs/publishing.md) for the one-time Trusted Publisher setup.
+
 [MIT license](LICENSE)
