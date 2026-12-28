@@ -1,6 +1,6 @@
 {
   "name": "devdone",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "An autonomous Playwright agent that checks a static app against a raw specification.",
   "type": "module",
   "license": "MIT",
@@ -18,6 +18,8 @@
   },
   "files": [
     "dist/cli.js",
+    "dist/requirements.js",
+    "dist/issue-reader.js",
     "dist/agent.js",
     "dist/app.js",
     "dist/model.js",
