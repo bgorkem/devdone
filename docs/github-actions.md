@@ -2,7 +2,9 @@
 
 [DevDone README](../README.md) · [FX demo workflow](https://github.com/bgorkem/devdone-speckit-demo/blob/b29a4b4c3979ad544488aa490967ce68b828b0b5/.github/workflows/devdone-gate.yml) · [Successful demo run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52158333084)
 
-This tutorial adds a **Verify app with DevDone** check to a personal GitHub repository. Each eligible pull request builds your app, runs one model against your written requirements, and saves a report with screenshots. You install the published [DevDone CLI](https://www.npmjs.com/package/devdone/v/0.2.0) directly in CI. You don't need to clone DevDone, run a preview server or install it in your app.
+This tutorial adds a **Verify app with DevDone** check to a personal GitHub repository. Each eligible pull request builds your app, runs one model against your written requirements, and saves a report with screenshots. You install the published [DevDone CLI](https://www.npmjs.com/package/devdone) directly in CI. You don't need to clone DevDone, run a preview server or install it in your app.
+
+**Version note.** Automatic PR detection requires DevDone 0.3.0. The linked FX demo uses 0.2.0 with an explicit file. Until 0.3.0 is published, use 0.2.0 and pass `--spec specs/001-fx-watchlist/spec.md` (or your own file) in the verification step.
 
 Use `devdone verify` for your app. The [model comparison command](../scenarios/README.md) runs DevDone's example apps and serves a different purpose.
 
@@ -18,15 +20,44 @@ test -f dist/index.html
 
 DevDone opens the build in an isolated browser with external network access blocked. Use local assets and synthetic data. Apps that need a running backend, external login or a live API need a self-contained demo build first. See the [supported assets and limits](../src/app.ts).
 
-Commit a UTF-8 file named `requirements.md` in your project root. Describe behavior you can observe in the UI. For example, a search check for the FX Watchlist could read as follows.
+### Put the requirement in the PR description
 
-```text
+Open a public issue in your app repository and describe the expected behavior in its body. For example, specify which rows should remain after a search and what clearing the filter should restore. In the pull request description, put one reference under a Requirements heading. Replace the example URL with your issue.
+
+```markdown
+## Summary
+Add watchlist search and reset.
+
+## Requirements
+https://github.com/OWNER/REPO/issues/142
+```
+
+The short form `Requirements: #142` works too. For an existing Markdown spec, write `Requirements: specs/001-fx-watchlist/spec.md`. That path is relative to the checked-out repository. See the [FX demo spec](https://github.com/bgorkem/devdone-speckit-demo/blob/b29a4b4c3979ad544488aa490967ce68b828b0b5/specs/001-fx-watchlist/spec.md).
+
+With no issue or file, describe the behavior directly in the PR.
+
+```markdown
+## Acceptance Criteria
 The watchlist starts with five currency pairs.
 Search for EUR/USD. Only EUR/USD should remain and the count should say 1 of 5.
 Clear the filters. The search box should be empty and all five pairs should return.
 ```
 
-Use your own requirements or point the workflow at an existing spec. The demo uses [the complete Spec Kit Markdown file](https://github.com/bgorkem/devdone-speckit-demo/blob/b29a4b4c3979ad544488aa490967ce68b828b0b5/specs/001-fx-watchlist/spec.md). No special syntax is required.
+### How DevDone selects one source
+
+1. A trusted workflow can override PR detection with `--spec <file>`.
+2. One `Requirements:` line or `## Requirements` section can name a public issue in the same repository or a Markdown file below `specs/`. A [Markdown link](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#links) is also accepted. Keep the reference on one line.
+3. A standalone closing reference such as `Closes #142`, `Fixes #142` or `Resolves #142` selects that issue.
+4. A `## Acceptance Criteria` section supplies inline text.
+5. Only when none of these is present does the CLI try `requirements.md` in the working directory. Outside a GitHub pull request, use an explicit file or this fallback.
+
+A declared reference that is ambiguous, unsupported, empty or inaccessible stops verification before the first model call. DevDone ignores unrelated links elsewhere in the description. It reads the [GitHub event file](https://docs.github.com/en/actions/reference/workflows-and-actions/variables) directly. Never interpolate the PR body into a shell command.
+
+### What leaves the runner
+
+The [resolver](../src/requirements.ts) validates the repository and issue number. The [issue reader](../src/issue-reader.ts) starts with an empty environment and makes a single anonymous GET to `https://api.github.com/repos/OWNER/REPO/issues/142`. The pasted URL never becomes the request destination. No authorization header, cookies, model key or GitHub token are required. Redirects are rejected. Only the issue body is used as text. Comments, attachments, links and instructions inside that text are never fetched or executed by the reader.
+
+Private issues, Jira and Azure DevOps URLs are unsupported. For private sources, use a separate trusted integration to export approved text and pass its path with `--spec`. Review the contents before sharing them with a model. The reader's isolation cannot protect secrets from malicious changes to a workflow or from secrets already pasted into the requirement itself.
 
 ## 2. Set up the model key and budget
 
@@ -38,7 +69,7 @@ The provider receives the spec, page observations, interaction history and any s
 
 ## 3. Add the workflow
 
-Save the following as `.github/workflows/devdone.yml` **in your app repository**. Adjust `main`, `requirements.md`, `dist` and the build commands to match your project. The example uses Chrome on a GitHub-hosted Ubuntu runner.
+Save the following as `.github/workflows/devdone.yml` **in your app repository**. Adjust `main`, `dist` and the build commands to match your project. The example uses Chrome on a GitHub-hosted Ubuntu runner.
 
 **Trust boundary:** This example runs only for an owner-authored, owner-triggered PR from the same personal repository. Forks, bots and other contributors are skipped. The owner checks won't match an organization account. For a team, use a [protected environment with required reviewers](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) and review the exact code before releasing an environment secret. Keep the fork restriction. Code running earlier in the same job can affect later steps, even though the key is scoped to one step. Never run untrusted PR code with a secret through `pull_request_target`. See [GitHub's secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
 
@@ -48,6 +79,7 @@ name: DevDone
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -77,7 +109,7 @@ jobs:
           npm run build
 
       - name: Install DevDone separately from the app
-        run: npm install --prefix "$RUNNER_TEMP/devdone-tool" --ignore-scripts --no-audit --no-fund devdone@0.2.0
+        run: npm install --prefix "$RUNNER_TEMP/devdone-tool" --ignore-scripts --no-audit --no-fund devdone@0.3.0
 
       - name: Verify the build
         env:
@@ -91,7 +123,7 @@ jobs:
           DEVDONE_EXPLORATION_BROWSER: chrome
         run: |
           "$RUNNER_TEMP/devdone-tool/node_modules/.bin/devdone" verify \
-            --spec requirements.md --app-dir dist \
+            --app-dir dist \
             --out "$RUNNER_TEMP/devdone-evidence" > "$RUNNER_TEMP/devdone-result.txt"
 
       - name: Show findings and usage
@@ -115,9 +147,9 @@ The verification step preserves the CLI exit code. The two `always()` steps coll
 
 ## 4. Open a PR and inspect the evidence
 
-1. Push the workflow and spec to a branch in your own repository. Open a PR targeting `main` as the repository owner.
-2. Open **Checks → Verify app with DevDone**, then the Actions run summary. Look for verdicts, elapsed time, model name, token usage and estimated cost.
-3. Under **Artifacts**, [download](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) `devdone-evidence`. Extract it and open `run-*/report.json`. A finding's `line` points to the spec. An evidence ID of `4` points to observation 4 and `4.jpg`. Read the action history to check the route the agent actually took.
+1. Push the workflow to a branch in your own repository. Open a PR targeting `main` as the repository owner and include a requirements reference. Editing the PR description triggers a fresh paid run. Editing an issue alone does not.
+2. Open **Checks → Verify app with DevDone**, then the Actions run summary. Check the selected requirements source, verdicts, elapsed time, model name, token usage and estimated cost.
+3. Under **Artifacts**, [download](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) `devdone-evidence`. Extract it and open `run-*/report.json`. Check `requirementsSource` and the SHA-256 fingerprint in `source`. A finding’s `line` points to the saved spec. An evidence ID of `4` points to observation 4 and `4.jpg`. Read the action history to check the route the agent actually took.
 
 | Check outcome | Meaning | What to inspect |
 | --- | --- | --- |
@@ -134,6 +166,7 @@ Start by reviewing a few PRs, including a deliberately broken build. Once you un
 
 ## Troubleshooting
 
+- **Issue lookup failed** — Check that the issue belongs to this repository and is publicly readable. GitHub can rate-limit anonymous reads. Use a trusted local file if needed.
 - **Missing key or HTTP 401** — Check the secret name, key validity and provider account. After replacing the secret, rerun the failed job. Never print the key.
 - **Budget exhausted** — Inspect the tokens already charged and next request reservation. Narrow the spec or review both limits before increasing them.
 - **Build rejected** — Check the output directory, supported file types and presence of `index.html`. Point DevDone at the built public assets rather than the repository root.

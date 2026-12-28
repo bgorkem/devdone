@@ -7,7 +7,7 @@ Give DevDone a written specification and a local static build. One AI agent expl
 | I want to… | Start here |
 | --- | --- |
 | Check my own app | [Install the CLI](#install-the-cli), [configure a provider](#run-a-live-verification) and [read the report](#read-the-result) |
-| Check my app on pull requests | [GitHub Actions tutorial](https://github.com/bgorkem/devdone/blob/main/docs/github-actions.md) · [Working FX demo](https://github.com/bgorkem/devdone-speckit-demo/blob/main/.github/workflows/devdone-gate.yml) |
+| Check my app on pull requests | [GitHub Actions tutorial](docs/github-actions.md) · [Working FX demo](https://github.com/bgorkem/devdone-speckit-demo/blob/main/.github/workflows/devdone-gate.yml) |
 | Contribute without an API key | [Run the internal tests](#try-it-locally) |
 | Understand the nine scenarios | [App sources, requirements and expected results](scenarios/README.md) |
 | Compare model performance | [0.2.0 results](docs/benchmark-v0.2.0.md) · [Per-run CSV](docs/benchmark-v0.2.0.csv) |
@@ -15,7 +15,7 @@ Give DevDone a written specification and a local static build. One AI agent expl
 
 ## Install the CLI
 
-Version 0.2.0 replaces the previous CLI and verification strategies. Use Node.js 22. Install the package in a project and install the matching Playwright browser.
+Automatic PR detection is part of the 0.3.0 release candidate. The published 0.2.0 CLI requires an explicit specification file. Use Node.js 22. Install the package in a project and install the matching Playwright browser.
 
 ```sh
 npm install --save-dev devdone@0.2.0
@@ -100,6 +100,8 @@ The runner limits requests to 40 and signals cancellation at five minutes. Each 
 The runner reserves uncached input and maximum output separately. Missing cache details are priced as uncached input. Check provider billing for actual charges and use provider-side limits for hard spending controls.
 
 ## GitHub Actions
+
+In 0.3.0, write `Requirements: #142` in the PR description to use a public issue from the same repository. Run `devdone verify --app-dir dist` in the GitHub Actions pull request job. DevDone reads the issue anonymously with no GitHub token. It also accepts a repository file under `specs/`, a closing reference or inline acceptance criteria. A root `requirements.md` is optional. An explicit `--spec` takes priority.
 
 Follow the [GitHub Actions tutorial](docs/github-actions.md) to add a PR check to your own app. It includes a copyable workflow, API key setup, spending limits and a walkthrough of the [FX Watchlist run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52158333084).
 

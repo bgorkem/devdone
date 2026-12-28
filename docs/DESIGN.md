@@ -12,6 +12,10 @@ The earlier planner had to commit to actions in advance. In a live trial, the pr
 
 Phase 6 moves the decision about the next interaction to the point where the UI is visible. The experiment asks whether one model can navigate unfamiliar layouts and distinguish a working feature from convincing but incomplete feedback. Earlier strategies remain in Git history. There is no fallback planner or compatibility mode.
 
+## Resolving a PR in 0.3.0
+
+Before launching Chromium, [requirements resolution](../src/requirements.ts) chooses one text source. The [GitHub Actions tutorial](github-actions.md#how-devdone-selects-one-source) describes precedence and the trust boundary. A public issue read runs in a separate process without inherited credentials. Its only network destination is the GitHub API. The agent receives the resulting text in exactly the same format as a local spec. The report retains the selected source, text and digest because tickets can change after the run.
+
 ## One command, several decisions
 
 The user supplies the app and the original specification once. Each model turn uses the same conversation. Playwright runs locally and returns new evidence before the next decision.
