@@ -91,7 +91,19 @@ async function readIssue(repo: string, number: string) {
   return specification(Buffer.from(stdout), "https://github.com/" + repo + "/issues/" + number);
 }
 
-/** Resolve once before browser or model activity. A bad explicit reference never falls back. */
+/**
+ * Select one source before browser or model activity. In a PR, prefer a Requirements
+ * reference, then a closing issue reference, then inline acceptance criteria.
+ * Only an absent source permits the working-directory requirements.md fallback.
+ *
+ * @param file Trusted --spec path. If provided, skip GitHub detection entirely.
+ * @param env Actions event name, repository and event-file path. No credentials
+ *   are passed to the public issue reader.
+ * @returns UTF-8 spec text, its original bytes for hashing, and a displayable
+ *   origin identifying the file, public issue URL or inline PR section.
+ * @throws Stop for invalid PR context, ambiguous or unsafe references, failed
+ *   reads, or empty, malformed or oversized text. Never retry another source.
+ */
 export async function resolveRequirements(file: string | undefined, env: NodeJS.ProcessEnv) {
   if (file !== undefined) return local(file);
   if (env.GITHUB_EVENT_NAME !== "pull_request") return local("requirements.md");
