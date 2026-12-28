@@ -4,7 +4,7 @@
 
 This tutorial adds a **Verify app with DevDone** check to a personal GitHub repository. Each eligible pull request builds your app, runs one model against your written requirements, and saves a report with screenshots. You install the published [DevDone CLI](https://www.npmjs.com/package/devdone) directly in CI. You don't need to clone DevDone, run a preview server or install it in your app.
 
-**Version note.** Automatic PR detection requires DevDone 0.3.0. The linked FX demo uses 0.2.0 with an explicit file. Until 0.3.0 is published, use 0.2.0 and pass `--spec specs/001-fx-watchlist/spec.md` (or your own file) in the verification step.
+Automatic PR detection requires DevDone 0.3.0 or later. The FX demo uses a Spec Kit file linked in the PR description.
 
 Use `devdone verify` for your app. The [model comparison command](../scenarios/README.md) runs DevDone's example apps and serves a different purpose.
 

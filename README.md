@@ -15,10 +15,10 @@ Give DevDone a written specification and a local static build. One AI agent expl
 
 ## Install the CLI
 
-Automatic PR detection is part of the 0.3.0 release candidate. The published 0.2.0 CLI requires an explicit specification file. Use Node.js 22. Install the package in a project and install the matching Playwright browser.
+Automatic PR detection is available in DevDone 0.3.0 and later. Use Node.js 22. Install the package in a project and install the matching Playwright browser.
 
 ```sh
-npm install --save-dev devdone@0.2.0
+npm install --save-dev devdone@^0.3.0
 npx playwright install chromium
 npx devdone --help
 ```
