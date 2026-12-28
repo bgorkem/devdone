@@ -95,10 +95,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           package-manager-cache: false
@@ -135,13 +135,15 @@ jobs:
 
       - name: Save available evidence
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7
         with:
           name: devdone-evidence
           path: ${{ runner.temp }}/devdone-evidence
           retention-days: 7
           if-no-files-found: ignore
 ```
+
+**Action versions.** Major tags such as `@v7` can move to newer releases. For stricter supply-chain security, [pin each action to a full commit SHA](https://docs.github.com/en/actions/reference/security/secure-use).
 
 The verification step preserves the CLI exit code. The two `always()` steps collect any available evidence even when verification fails. They don't turn a failed check green.
 
