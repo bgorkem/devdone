@@ -12,6 +12,7 @@ Give DevDone a written specification and a local static build. One AI agent expl
 | Understand the nine scenarios | [App sources, requirements and expected results](scenarios/README.md) |
 | Compare model performance | [0.2.0 results](docs/benchmark-v0.2.0.md) · [Per-run CSV](docs/benchmark-v0.2.0.csv) |
 | Work on the agent | [Design and code walkthrough](docs/DESIGN.md) · [CLI](src/cli.ts) · [Agent loop](src/agent.ts) |
+| Follow development | [Roadmap](docs/ROADMAP.md) · [Security and reporting](SECURITY.md) · [Release process](docs/npm-release.md) |
 
 ## Install the CLI
 
@@ -103,10 +104,10 @@ The runner reserves uncached input and maximum output separately. Missing cache 
 
 In 0.3.0, write `Requirements: #142` in the PR description to use a public issue from the same repository. Run `devdone verify --app-dir dist` in the GitHub Actions pull request job. DevDone reads the issue anonymously with no GitHub token. It also accepts a repository file under `specs/`, a closing reference or inline acceptance criteria. A root `requirements.md` is optional. An explicit `--spec` takes priority.
 
-Follow the [GitHub Actions tutorial](docs/github-actions.md) to add a PR check to your own app. It includes a copyable workflow, API key setup, spending limits and a walkthrough of the [FX Watchlist run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52158333084).
+Follow the [GitHub Actions tutorial](docs/github-actions.md) to add a PR check to your own app. It includes a copyable workflow, API key setup, spending limits and a walkthrough of the [FX Watchlist run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52195150273).
 
 ## Development
 
-Run `npm run typecheck` and `npm test` for [agent tests](test/agent.test.mjs) and [report tests](test/report.test.mjs). [GitHub Actions](.github/workflows/devdone.yml) checks same-repository PRs targeting `main`, including a [live Cards comparison](scenarios/README.md#github-actions) for trusted contributors. Fork PRs skip both jobs.
+Run `npm run typecheck` and `npm test` for [agent tests](test/agent.test.mjs) and [report tests](test/report.test.mjs). [GitHub Actions](.github/workflows/devdone.yml) checks same-repository PRs targeting `main`, including a [live Cards comparison](scenarios/README.md#github-actions) for the repository owner. Fork PRs skip both jobs.
 
 [MIT license](LICENSE)
