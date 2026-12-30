@@ -20,7 +20,22 @@ Keep these results unchanged. Record new experiments separately. The versions be
 - Document private reporting, evidence handling, the current demo and the release process.
 - Continue [JSDoc coverage for existing modules](https://github.com/bgorkem/devdone/issues/39). Document new public APIs and important helpers where defined.
 
-## 0.4.0 · Phase 7 · Measure reliability first
+## Phase 7 · Measure reliability first
+
+Phase 7A targets [0.3.2](../README.md#experiments-and-versions). We reserve 0.4.0 for a larger change, such as support for repeated benchmark runs.
+
+### Prompt experiments
+
+| ID | Objective | How to judge it |
+| --- | --- | --- |
+| [7A](benchmark-phase-7a.md) | Keep the agent on the intended journey using only natural-language instructions. | Compare defect detection, exact verdicts, skipped attempts and workaround actions against the [0.3.1 baseline](benchmark-v0.3.1.md). |
+| 7B | Distinguish starting, completing and retrying an action. Clarify when an unmet prerequisite blocks a later step. | Reduce premature stops without reintroducing retries, manual repairs or unnecessary submissions. |
+| 7C | Measure prompt consistency across models and repeated runs. | Repeat the same cases with fresh contexts and compare variation in verdicts, tool actions, cost and duration. |
+| 7D | Test whether scoring reflects fulfilment of acceptance criteria. | Rescore saved evidence offline, compare with human judgements and retain the original answer key for comparison. |
+
+For each experiment, archive the prompt text, model IDs, build and spec hashes, costs, timing and evidence. Compare prompts on the same model and models on the same prompt. Keep a fixed reference set when adding harder cases. Report regressions alongside improvements.
+
+### Benchmark infrastructure
 
 1. Repeat identical trials with fresh browser contexts. Proposed commands include `npm run compare -- --repeat 5` and `npm run compare -- --fx --repeat 10`. Show total potential spend before starting and enforce an explicit budget across repeats.
 2. Save model, app and spec revisions, trial number, expected outcomes, observed findings and evidence references. Track requests, input, cached and output tokens, estimated cost and elapsed time. Keep operational failures separate from verdicts.

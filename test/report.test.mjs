@@ -47,3 +47,17 @@ test("comparison isolates CLI credentials from report settings and unrelated CI 
     DEVDONE_MODEL_BUDGET_TOKENS: "50000", DEVDONE_EXPLORATION_BROWSER: "chrome" });
   assert.equal(settings.DEVDONE_MODEL_API_KEY, undefined);
 });
+
+test("select priced models in order without changing the default CI pair or scenario selection", () => {
+  assert.deepEqual(selection([]).models.map(([id]) => id), ["gpt-5.4", "gpt-5.5"]);
+  const single = selection(["--models", "gpt-6.3-astra"]);
+  assert.equal(single.count, 9);
+  assert.deepEqual(single.models, [["gpt-6.3-astra", "8", "0.40", "40"]]);
+  const pair = selection(["--fx", "--models", "gpt-5.5, gpt-5.4-mini"]);
+  assert.equal(pair.count, 7);
+  assert.deepEqual(pair.models.map(([id]) => id), ["gpt-5.5", "gpt-5.4-mini"]);
+  for (const list of ["", "unknown", "gpt-5.4,", "gpt-5.4, gpt-5.4"]) {
+    assert.throws(() => selection(["--models", list]), /models/);
+  }
+  assert.throws(() => selection(["--models", "gpt-5.4", "--models", "gpt-5.5"]), /once/);
+});

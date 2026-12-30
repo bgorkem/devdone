@@ -9,18 +9,41 @@ import { demo, revision, variants } from "./fx/build.mjs";
 const repository = "https://github.com/bgorkem/devdone-speckit-demo.git";
 const tag = "benchmark-v1";
 
+// Standard short-context USD per million input, cached input and output tokens.
+const rates = new Map([
+  ["gpt-5.4-mini", ["0.75", "0.075", "4.50"]],
+  ["gpt-5.4", ["2.50", "0.25", "15"]],
+  ["gpt-5.5", ["5", "0.50", "30"]],
+  ["gpt-6.3-astra", ["8", "0.40", "40"]],
+]);
+
+/**
+ * Resolve one comma-separated list in caller order before any billable work.
+ * Reject duplicates, empty entries and unpriced models to avoid surprise charges.
+ */
+function selectedModels(input = "gpt-5.4,gpt-5.5") {
+  const names = input.split(",").map(name => name.trim());
+  if (new Set(names).size !== names.length) throw new Error("Duplicate model in --models");
+  return names.map(name => {
+    const price = rates.get(name);
+    if (!price) throw new Error("Choose --models from " + [...rates.keys()].join(", "));
+    return [name, ...price];
+  });
+}
+
 /** With no filters run all apps. Multiple filters select their union, keeping the benchmark order. */
 export function selection(args) {
   const { values } = parseArgs({ args, options: {
     cards: { type: "boolean" }, "finance-tracker": { type: "boolean" }, fx: { type: "boolean" },
-    json: { type: "boolean" }, help: { type: "boolean" },
+    models: { type: "string", multiple: true }, json: { type: "boolean" }, help: { type: "boolean" },
   } });
+  if (values.models?.length > 1) throw new Error("Pass --models once with comma-separated names");
   const all = !values.cards && !values["finance-tracker"] && !values.fx;
   const cards = all || !!values.cards;
   const finance = all || !!values["finance-tracker"];
   const fx = all || !!values.fx;
   return { cards, finance, fx, count: Number(cards) + Number(finance) + (fx ? variants.length : 0),
-    json: values.json, help: values.help };
+    models: selectedModels(values.models?.[0]), json: values.json, help: values.help };
 }
 
 /** Run setup without provider credentials and keep progress off the JSON output stream. */

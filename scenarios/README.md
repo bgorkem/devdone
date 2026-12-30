@@ -1,6 +1,6 @@
 # Run the example apps and benchmark
 
-[DevDone setup](../README.md#try-it-locally) · [Live results](../docs/benchmark-v0.2.0.md) · [All 27 recorded runs](../docs/benchmark-v0.2.0.csv)
+[DevDone setup](../README.md#try-it-locally) · [Phase 7A results](../docs/benchmark-phase-7a.md) · [0.3.1 baseline](../docs/benchmark-v0.3.1.md) · [0.2.0 results](../docs/benchmark-v0.2.0.md) · [All 27 recorded runs](../docs/benchmark-v0.2.0.csv)
 
 **Three apps, nine scenarios.** A scenario runs one app build against its written requirements. The comparison runs the two bundled apps and FX Watchlist by default. FX contributes its original build and six copies with one deliberate bug each. All seven FX builds use the same three requirements.
 
@@ -31,6 +31,17 @@ Each suite updates a timestamped `devdone-comparison-*.json` in the repository r
 Missing or conflicting verdicts on one spec line count as unclear. Exit 2 signals a mismatch or an incomplete comparison case. Individual budget stops and rejected findings allow later comparison cases to run. Provider errors stop the comparison. See [baseline scoring limitations](../docs/benchmark-v0.2.0.md#why-scores-can-mislead) before interpreting a difference.
 
 Filters combine without duplicates. For example, `npm run compare -- --cards --finance-tracker` runs the two bundled apps. [Setup](setup.mjs) installs the Finance Tracker dependencies if missing and builds it when selected. Cards needs no extra setup.
+
+## Choose models
+
+Pass `--models` once with a comma-separated list. It replaces the default pair, preserves order and combines with app filters. Duplicate, empty and unknown names stop the command before paid requests. Supported IDs are `gpt-5.4-mini`, `gpt-5.4`, `gpt-5.5` and `gpt-6.3-astra`. Each has [configured rates](setup.mjs).
+
+```sh
+npm run compare -- --models gpt-6.3-astra
+npm run compare -- --models gpt-5.5,gpt-6.3-astra --fx
+```
+
+With a 450-cent budget per model, the first command allows an estimated $4.50 and the second $9. Each invocation starts fresh. Keep new runs separate from the 0.2.0 baseline. Compare completed cases and check budget stops before drawing conclusions. The [Astra rates](https://developers.openai.com/api/docs/models/gpt-6.3-astra) use standard short-context input, cached reads and output. Separate cache writes and long-context surcharges are outside this estimate.
 
 ## Read a scenario result
 
