@@ -22,6 +22,19 @@ Keep these results unchanged. Record new experiments separately. The versions be
 
 ## 0.4.0 · Phase 7 · Measure reliability first
 
+### Prompt experiments
+
+| ID | Objective | How to judge it |
+| --- | --- | --- |
+| [7A](benchmark-v0.3.1-phase7.md) | Keep the agent on the intended journey using only natural-language instructions. | Compare defect detection, exact verdicts, skipped attempts and workaround actions against the [0.3.1 baseline](benchmark-v0.3.1.md). |
+| 7B | Distinguish starting, completing and retrying an action. Clarify when an unmet prerequisite blocks a later step. | Reduce premature stops without reintroducing retries, manual repairs or unnecessary submissions. |
+| 7C | Measure prompt consistency across models and repeated runs. | Repeat the same cases with fresh contexts and compare variation in verdicts, tool actions, cost and duration. |
+| 7D | Test whether scoring reflects fulfilment of acceptance criteria. | Rescore saved evidence offline, compare with human judgements and retain the original answer key for comparison. |
+
+For each experiment, archive the prompt text, model IDs, build and spec hashes, costs, timing and evidence. Compare prompts on the same model and models on the same prompt. Keep a fixed reference set when adding harder cases. Report regressions alongside improvements.
+
+### Benchmark infrastructure
+
 1. Repeat identical trials with fresh browser contexts. Proposed commands include `npm run compare -- --repeat 5` and `npm run compare -- --fx --repeat 10`. Show total potential spend before starting and enforce an explicit budget across repeats.
 2. Save model, app and spec revisions, trial number, expected outcomes, observed findings and evidence references. Track requests, input, cached and output tokens, estimated cost and elapsed time. Keep operational failures separate from verdicts.
 3. Report per-requirement defect detection, false passes on broken checks, false failures on working checks, unclear and omitted checks, and consistency across repeats. Publish counts and denominators. Review whether cited evidence actually supports the verdict.

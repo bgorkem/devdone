@@ -3,17 +3,16 @@ import { render } from "./report.mjs";
 import { selection, withApps } from "./setup.mjs";
 import { runSuite } from "./run.mjs";
 
-// Standard input, cached input and output USD per million. Each suite has its own spending limit.
-const models = [["gpt-5.4", "2.50", "0.25", "15"], ["gpt-5.5", "5", "0.50", "30"]];
-
-/** Compare the same prepared apps across two paid models, saving a summary after each suite. */
+/** Run the selected paid comparison on the same prepared apps, saving a summary after each suite. */
 async function compare() {
   const options = selection(process.argv.slice(2));
-  if (options.help) return console.log("Paid comparison: npm run compare -- [--cards] [--finance-tracker] [--fx] [--json]");
+  if (options.help) return console.log("Paid comparison: npm run compare -- [--models name[,name...]] [--cards] [--finance-tracker] [--fx] [--json]");
+  const { models } = options;
   const cents = Number(process.env.DEVDONE_EXPLORE_MAX_CENTS);
   if (!process.env.DEVDONE_MODEL_API_KEY?.trim() || !Number.isSafeInteger(cents) || cents < options.count || cents > 100000)
     throw new Error("Paid comparison requires DEVDONE_MODEL_API_KEY and DEVDONE_EXPLORE_MAX_CENTS (per model).");
-  console.error("Paid comparison · " + options.count + " scenarios per model · " + cents + " cents per model");
+  console.error("Paid comparison · " + options.count + " scenarios per model · " + cents + " cents per model · " +
+    models.length * cents + " cents total limit · " + models.map(([id]) => id).join(", "));
   const file = "devdone-comparison-" + Date.now() + ".json";
   const suites = [];
   await withApps(options, async fx => {

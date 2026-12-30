@@ -10,7 +10,7 @@ Give DevDone a written specification and a local static build. One AI agent expl
 | Check my app on pull requests | [GitHub Actions tutorial](docs/github-actions.md) · [Working FX demo](https://github.com/bgorkem/devdone-speckit-demo/blob/main/.github/workflows/devdone-gate.yml) |
 | Contribute without an API key | [Run the internal tests](#try-it-locally) |
 | Understand the nine scenarios | [App sources, requirements and expected results](scenarios/README.md) |
-| Compare model performance | [0.2.0 results](docs/benchmark-v0.2.0.md) · [Per-run CSV](docs/benchmark-v0.2.0.csv) |
+| Compare model performance | [Phase 7A results](docs/benchmark-v0.3.1-phase7.md) · [0.3.1 baseline](docs/benchmark-v0.3.1.md) · [0.2.0 results](docs/benchmark-v0.2.0.md) · [Per-run CSV](docs/benchmark-v0.2.0.csv) |
 | Work on the agent | [Design and code walkthrough](docs/DESIGN.md) · [CLI](src/cli.ts) · [Agent loop](src/agent.ts) |
 | Follow development | [Roadmap](docs/ROADMAP.md) · [Security and reporting](SECURITY.md) · [Release process](docs/npm-release.md) |
 
@@ -40,13 +40,16 @@ npm test
 
 From an existing checkout, start at `npm ci`. When you run a comparison, the runner [prepares the selected apps](scenarios/setup.mjs) automatically. It builds Finance Tracker and uses Git to clone [FX Watchlist](scenarios/README.md#include-the-fx-benchmark) from GitHub. Git and network access are required for FX. The original FX build and six deliberate faults bring the total to **nine scenarios across three apps**.
 
+To try the [Phase 7A prompt](docs/benchmark-v0.3.1-phase7.md) from this checkout, run `npm run build`, then use `node dist/cli.js verify` in place of `npx devdone verify` with the same arguments and provider configuration. The npm release `devdone@0.3.1` uses the earlier prompt. The comparison runner requires a repository checkout.
+
 ## Compare models
 
-**These commands spend provider credit.** Export your OpenAI key as `DEVDONE_MODEL_API_KEY` and set `DEVDONE_EXPLORE_MAX_CENTS` [per model](scenarios/README.md#compare-two-models). Choose one command. Each runs GPT-5.4 and GPT-5.5.
+**These commands spend provider credit.** Export your OpenAI key as `DEVDONE_MODEL_API_KEY` and set `DEVDONE_EXPLORE_MAX_CENTS` [per model](scenarios/README.md#compare-two-models). The default pair is GPT-5.4 and GPT-5.5. Use [`--models`](scenarios/README.md#choose-models) to select one or more candidates.
 
 | Scope | Command |
 | --- | --- |
 | All nine scenarios | `npm run compare` |
+| Astra only, all nine scenarios | `npm run compare -- --models gpt-6.3-astra` |
 | FX Watchlist, all seven builds | `npm run compare -- --fx` |
 | Cards | `npm run compare -- --cards` |
 | Finance Tracker | `npm run compare -- --finance-tracker` |
