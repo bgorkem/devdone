@@ -160,7 +160,7 @@ The verification step preserves the CLI exit code. The two `always()` steps coll
 | Failed (exit 1) | The run could not finish | Read the verification log. A partial report may exist. |
 | Skipped | The event didn't satisfy the owner and branch checks | No model verification took place. |
 
-**A real example.** In [the FX deletion run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52195150273), DevDone reported three passing findings. Compare the [acceptance criteria](https://github.com/bgorkem/devdone-speckit-demo/blob/6ddd7a8c27d525720c1f8ab346129eef6e16a87e/specs/002-delete-from-watchlist/spec.md#L11-L13) with the [saved summary](https://github.com/bgorkem/devdone-speckit-demo/blob/6ddd7a8c27d525720c1f8ab346129eef6e16a87e/docs/images/devdone-watchlist-run.png). After deleting GBP/USD, check both the count and the identities and order of the four remaining pairs. The artifact expires after seven days.
+**A real example.** In [the FX deletion run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52195150273), DevDone reported three passing findings. Compare the [acceptance criteria](https://github.com/bgorkem/devdone-speckit-demo/blob/6ddd7a8c27d525720c1f8ab346129eef6e16a87e/specs/002-delete-from-watchlist/spec.md#L11-L13) with the [saved summary](https://github.com/bgorkem/devdone-speckit-demo/blob/b389fdbfb2efce835989077dd86f09765071ed09/docs/images/devdone-watchlist-run.png). After deleting GBP/USD, check both the count and the identities and order of the four remaining pairs. The artifact expires after seven days.
 
 ## 5. Decide whether to require the check
 
