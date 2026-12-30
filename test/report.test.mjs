@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { render, scenarioName } from "../scenarios/report.mjs";
 import { variants } from "../scenarios/fx/build.mjs";
+import { verifierEnvironment } from "../scenarios/run.mjs";
 import { selection } from "../scenarios/setup.mjs";
 import { spawnSync } from "node:child_process";
 
@@ -34,4 +35,15 @@ test("comparison rejects missing credentials before preparing apps", () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /requires DEVDONE_MODEL_API_KEY/);
   assert.doesNotMatch(result.stderr, /Preparing FX|Checking |Running gpt/);
+});
+
+test("comparison isolates CLI credentials from report settings and unrelated CI secrets", () => {
+  const settings = Object.freeze({ DEVDONE_MODEL: "selected", DEVDONE_EXPLORE_MAX_CENTS: "25" });
+  const env = verifierEnvironment(settings, {
+    DEVDONE_MODEL_API_KEY: "fixture", DEVDONE_MODEL: "other", DEVDONE_MODEL_BUDGET_TOKENS: "50000",
+    DEVDONE_EXPLORATION_BROWSER: "chrome", GITHUB_TOKEN: "unrelated", NODE_OPTIONS: "--inspect"
+  });
+  assert.deepEqual(env, { ...settings, DEVDONE_MODEL_API_KEY: "fixture",
+    DEVDONE_MODEL_BUDGET_TOKENS: "50000", DEVDONE_EXPLORATION_BROWSER: "chrome" });
+  assert.equal(settings.DEVDONE_MODEL_API_KEY, undefined);
 });

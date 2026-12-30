@@ -3,8 +3,22 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { variants } from "./fx/build.mjs";
 
-/** Run the selected builds for one provider. Preserve completed trials on operational failure. */
-export async function runSuite(options, fx, env) {
+/**
+ * Add credentials only at the CLI boundary. Keep unrelated CI secrets and
+ * runtime injection settings out of the child and out of the suite report.
+ */
+export function verifierEnvironment(settings, source = process.env) {
+  const env = { ...settings };
+  for (const key of ["PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "TMPDIR",
+    "PLAYWRIGHT_BROWSERS_PATH", "XDG_CACHE_HOME", "DEVDONE_EXPLORATION_BROWSER",
+    "DEVDONE_MODEL_API_KEY", "DEVDONE_MODEL_BASE_URL", "DEVDONE_MODEL_BUDGET_TOKENS"]) {
+    if (source[key] !== undefined) env[key] = source[key];
+  }
+  return env;
+}
+
+/** Run selected builds with public model and pricing settings. Preserve partial results on failure. */
+export async function runSuite(options, fx, settings) {
   const results = [];
   const { count } = options;
 
@@ -12,7 +26,7 @@ export async function runSuite(options, fx, env) {
   async function trial(label, spec, app, expected) {
     if (!options.json) console.error("Checking " + scenarioName(label) + "…");
     const { stdout } = await promisify(execFile)(process.execPath, ["dist/cli.js", "verify", "--spec", spec,
-      "--app-dir", app, "--json"], { env, maxBuffer: 1024 * 1024 }).catch(error => error);
+      "--app-dir", app, "--json"], { env: verifierEnvironment(settings), maxBuffer: 1024 * 1024 }).catch(error => error);
     const report = JSON.parse(stdout);
     if (report.error) {
       results.push({ label, error: report.error, dir: report.dir, telemetry: report.telemetry, limits: report.limits });
@@ -49,5 +63,5 @@ export async function runSuite(options, fx, env) {
     console.error(error.message);
     process.exitCode = 1;
   }
-  return { model: env.DEVDONE_MODEL, count, results };
+  return { model: settings.DEVDONE_MODEL, count, results };
 }

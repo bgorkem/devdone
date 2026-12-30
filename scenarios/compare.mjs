@@ -19,10 +19,10 @@ async function compare() {
   await withApps(options, async fx => {
     for (const [model, input, cached, output] of models) {
       console.error("Running " + model);
-      const env = { ...process.env, DEVDONE_MODEL: model, DEVDONE_MODEL_INPUT_USD_PER_MILLION: input,
+      const settings = { DEVDONE_MODEL: model, DEVDONE_MODEL_INPUT_USD_PER_MILLION: input,
         DEVDONE_MODEL_CACHED_INPUT_USD_PER_MILLION: cached, DEVDONE_MODEL_OUTPUT_USD_PER_MILLION: output,
         DEVDONE_EXPLORE_MAX_CENTS: String(Math.floor(cents / options.count)) };
-      const suite = await runSuite(options, fx, env);
+      const suite = await runSuite(options, fx, settings);
       if (!options.json) console.log(render(suite, process.stdout.isTTY && !process.env.NO_COLOR && process.env.TERM !== "dumb"));
       for (const result of suite.results) delete result.dir;
       suites.push({ ...suite, rates: { input, cached, output } });

@@ -1,6 +1,6 @@
 # Add DevDone to a GitHub pull request
 
-[DevDone README](../README.md) · [FX demo workflow](https://github.com/bgorkem/devdone-speckit-demo/blob/b29a4b4c3979ad544488aa490967ce68b828b0b5/.github/workflows/devdone-gate.yml) · [Successful demo run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52158333084)
+[DevDone README](../README.md) · [FX demo workflow](https://github.com/bgorkem/devdone-speckit-demo/blob/6ddd7a8c27d525720c1f8ab346129eef6e16a87e/.github/workflows/devdone-gate.yml) · [Successful demo run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52195150273)
 
 This tutorial adds a **Verify app with DevDone** check to a personal GitHub repository. Each eligible pull request builds your app, runs one model against your written requirements, and saves a report with screenshots. You install the published [DevDone CLI](https://www.npmjs.com/package/devdone) directly in CI. You don't need to clone DevDone, run a preview server or install it in your app.
 
@@ -32,7 +32,7 @@ Add watchlist search and reset.
 https://github.com/OWNER/REPO/issues/142
 ```
 
-The short form `Requirements: #142` works too. For an existing Markdown spec, write `Requirements: specs/001-fx-watchlist/spec.md`. That path is relative to the checked-out repository. See the [FX demo spec](https://github.com/bgorkem/devdone-speckit-demo/blob/b29a4b4c3979ad544488aa490967ce68b828b0b5/specs/001-fx-watchlist/spec.md).
+The short form `Requirements: #142` works too. For an existing Markdown spec, write `Requirements: specs/002-delete-from-watchlist/spec.md`. That path is relative to the checked-out repository. See the [FX demo spec](https://github.com/bgorkem/devdone-speckit-demo/blob/6ddd7a8c27d525720c1f8ab346129eef6e16a87e/specs/002-delete-from-watchlist/spec.md).
 
 With no issue or file, describe the behavior directly in the PR.
 
@@ -160,7 +160,7 @@ The verification step preserves the CLI exit code. The two `always()` steps coll
 | Failed (exit 1) | The run could not finish | Read the verification log. A partial report may exist. |
 | Skipped | The event didn't satisfy the owner and branch checks | No model verification took place. |
 
-**A real example.** The [FX run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52158333084) reported 22 passing findings in 41 seconds at an estimated $0.059. The [filter requirement](https://github.com/bgorkem/devdone-speckit-demo/blob/b29a4b4c3979ad544488aa490967ce68b828b0b5/specs/001-fx-watchlist/spec.md#L41) specified G10 → All. The recorded actions went through Cross in between. The final count was right, but the direct transition still needed checking. The numbers describe one run. The downloadable artifact expires after seven days.
+**A real example.** In [the FX deletion run](https://github.com/bgorkem/devdone-speckit-demo/actions/runs/52195150273), DevDone reported three passing findings. Compare the [acceptance criteria](https://github.com/bgorkem/devdone-speckit-demo/blob/6ddd7a8c27d525720c1f8ab346129eef6e16a87e/specs/002-delete-from-watchlist/spec.md#L11-L13) with the [saved summary](https://github.com/bgorkem/devdone-speckit-demo/blob/b389fdbfb2efce835989077dd86f09765071ed09/docs/images/devdone-watchlist-run.png). After deleting GBP/USD, check both the count and the identities and order of the four remaining pairs. The artifact expires after seven days.
 
 ## 5. Decide whether to require the check
 

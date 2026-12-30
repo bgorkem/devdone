@@ -65,6 +65,6 @@ The [FX builder](fx/build.mjs) reads tracked files at the pinned revision, verif
 
 ## GitHub Actions
 
-The [workflow](../.github/workflows/devdone.yml) runs only for branches in this repository targeting `main`. Fork PRs skip both jobs. GitHub may list them as skipped. The first job checks types, internal tests and the npm package. A separate job runs the real Cards comparison on same-repository PRs from owners, members and collaborators. Dependabot skips the paid job. The repository needs an Actions secret named `DEVDONE_MODEL_API_KEY` with access to both models.
+The [workflow](../.github/workflows/devdone.yml) runs only for branches in this repository targeting `main`. Fork PRs skip both jobs. GitHub may list them as skipped. The first job checks types, internal tests and the npm package. A separate job runs the real Cards comparison only when the repository owner authored the PR and triggered the run and any rerun. Dependabot skips the paid job. The repository needs an Actions secret named `DEVDONE_MODEL_API_KEY` with access to both models.
 
 The job allows an estimated 25 cents per model, 50 cents combined per run. It fails on a missing key, provider error, incomplete check or unexpected verdict. Inspect the job log for the model, verdict and cost. The remaining apps are available through the local comparison commands above.
