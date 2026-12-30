@@ -10,9 +10,20 @@ Give DevDone a written specification and a local static build. One AI agent expl
 | Check my app on pull requests | [GitHub Actions tutorial](docs/github-actions.md) · [Working FX demo](https://github.com/bgorkem/devdone-speckit-demo/blob/main/.github/workflows/devdone-gate.yml) |
 | Contribute without an API key | [Run the internal tests](#try-it-locally) |
 | Understand the nine scenarios | [App sources, requirements and expected results](scenarios/README.md) |
-| Compare model performance | [Phase 7A results](docs/benchmark-v0.3.1-phase7.md) · [0.3.1 baseline](docs/benchmark-v0.3.1.md) · [0.2.0 results](docs/benchmark-v0.2.0.md) · [Per-run CSV](docs/benchmark-v0.2.0.csv) |
+| Compare model performance | [Phase 7A results](docs/benchmark-phase-7a.md) · [0.3.1 baseline](docs/benchmark-v0.3.1.md) · [0.2.0 results](docs/benchmark-v0.2.0.md) · [Per-run CSV](docs/benchmark-v0.2.0.csv) |
 | Work on the agent | [Design and code walkthrough](docs/DESIGN.md) · [CLI](src/cli.ts) · [Agent loop](src/agent.ts) |
 | Follow development | [Roadmap](docs/ROADMAP.md) · [Security and reporting](SECURITY.md) · [Release process](docs/npm-release.md) |
+
+## Experiments and versions
+
+| CLI version | Experiment or milestone | What changed |
+| --- | --- | --- |
+| 0.2.0 | [Phase 6](docs/benchmark-v0.2.0.md) | One agent explores the app with Playwright. |
+| 0.3.0 | [GitHub integration](docs/github-actions.md) | DevDone reads requirements from the pull request. |
+| 0.3.1 | [Four-model baseline](docs/benchmark-v0.3.1.md) | The original prompt provides the comparison for Phase 7A. |
+| **0.3.2** | **[Phase 7A](docs/benchmark-phase-7a.md)** | The prompt tells the agent to report a failed action without trying a workaround. |
+
+The table maps experiments to CLI versions. Check [npm](https://www.npmjs.com/package/devdone) for availability. [Phases 7B–7D](docs/ROADMAP.md#prompt-experiments) have no assigned versions yet.
 
 ## Install the CLI
 
@@ -40,7 +51,7 @@ npm test
 
 From an existing checkout, start at `npm ci`. When you run a comparison, the runner [prepares the selected apps](scenarios/setup.mjs) automatically. It builds Finance Tracker and uses Git to clone [FX Watchlist](scenarios/README.md#include-the-fx-benchmark) from GitHub. Git and network access are required for FX. The original FX build and six deliberate faults bring the total to **nine scenarios across three apps**.
 
-To try the [Phase 7A prompt](docs/benchmark-v0.3.1-phase7.md) from this checkout, run `npm run build`, then use `node dist/cli.js verify` in place of `npx devdone verify` with the same arguments and provider configuration. The npm release `devdone@0.3.1` uses the earlier prompt. The comparison runner requires a repository checkout.
+To try the [Phase 7A prompt](docs/benchmark-phase-7a.md) from this checkout, run `npm run build`, then use `node dist/cli.js verify` in place of `npx devdone verify` with the same arguments and provider configuration. The npm release `devdone@0.3.1` uses the earlier prompt. The comparison runner requires a repository checkout.
 
 ## Compare models
 

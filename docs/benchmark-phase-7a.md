@@ -1,14 +1,14 @@
-# DevDone 0.3.1 · Phase 7A · Prompt-only acceptance testing
+# DevDone 0.3.2 · Phase 7A · Prompt-only acceptance testing
 
-[Baseline](benchmark-v0.3.1.md) · [New results](benchmark-v0.3.1-phase7a.csv) · [Agent](../src/agent.ts) · [Scorer](../scenarios/run.mjs)
+[Baseline](benchmark-v0.3.1.md) · [New results](benchmark-phase-7a.csv) · [Agent](../src/agent.ts) · [Scorer](../scenarios/run.mjs)
 
 **Question.** Can natural-language instructions keep an agent on the required user journey without scripting the route or enforcing exact element names?
 
-**Intervention.** We changed the system prompt only. It asks the agent to discover controls by meaning, perform the intended action once, wait for updates, preserve demonstrated failures and avoid alternative routes or manual repairs. It asks for one verdict per criterion, with partial successes explained in the observation. A missing prerequisite uses the existing unclear verdict with an explanation. The tools, model settings, limits, three verdicts, follow-up message and scorer are unchanged. This is an experiment on the 0.3.1 codebase, not a new npm release.
+**Intervention.** We changed the system prompt only. It asks the agent to discover controls by meaning, perform the intended action once, wait for updates, preserve demonstrated failures and avoid alternative routes or manual repairs. It asks for one verdict per criterion, with partial successes explained in the observation. A missing prerequisite uses the existing unclear verdict with an explanation. The tools, model settings, limits, three verdicts, follow-up message and scorer are unchanged. We ran these trials on the 0.3.1 codebase with the Phase 7A prompt before bumping the package version to 0.3.2. The published 0.3.1 package uses the baseline prompt.
 
 ## Results
 
-![Phase 7A scores, defects, tokens, estimated costs and times, tabulated below](images/devdone-0.3.1-phase-7a.png)
+![Phase 7A scores, defects, tokens, estimated costs and times, tabulated below](images/devdone-0.3.2-phase-7a.png)
 
 | Model | Score | Defects identified | Tokens | Est. cost | Time |
 |---|---:|---:|---:|---:|---:|
